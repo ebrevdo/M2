@@ -158,14 +158,6 @@ elimWhitespaces = s -> (
     tmp | s)
 
 
--- changes column f with column s
-changeColumns = (M, f, s) -> (
-    columns:= new MutableList from entries transpose M;
-    tmp:= columns#f;
-    columns#f=columns#s;
-    columns#s=tmp;
-    transpose matrix toList columns)
-
 ----------------------------------------------------------------------
 -- input and output to/from normaliz
 ----------------------------------------------------------------------
@@ -415,7 +407,7 @@ intmat2mons(Matrix, Ring, ZZ, ZZ) := (expoVecs, r, d, c) -> (
     rows := entries expoVecs;
     rows = select(rows,  row -> row#c == d); --only those rows with entry d in column c
     for i from 0 to #rows - 1 do (
-	m := 1;
+	m := 1_r;
 	for j from 0 to numColumns expoVecs - 1 do (
 	    if not j == c then m = m * (v#j)^(rows#i#j));
 	l = append(l, m));
@@ -514,7 +506,9 @@ runIntclMonIdeal(Ideal, String, RingElement) := opts -> (I, nmzMode, t) -> (
 
     if not hasNmzGenerators result then return;
 
-    nmzData := changeColumns(result#"gen", c, -1);
+    -- Normaliz appends the homogenizing coordinate after the base coordinates.
+    n := numgens ring I - 1;
+    nmzData := result#"gen"_(insert(c, n, toList(0..<n)));
 
     S1 := createMonomialSubalgebra intmat2mons(nmzData, ring I, 1, c);
     S2 := createMonomialSubalgebra intmat2mons(nmzData, ring I);
@@ -612,6 +606,29 @@ intersectionValRingIdeals(Matrix, Ring) := opts -> (V, R) -> (
 ----------------------------------------------------------------------
 
 beginDocumentation()
+
+TEST ///
+-- The Rees and Ehrhart constructions preserve the base-variable order.
+-- Placing t first leaves two variables after it, so swapping columns would
+-- exchange the exponents of x and y.
+R = QQ[t,x,y];
+(J,S) = intclMonIdeal(ideal(x^2,y^3), t);
+assert(J == ideal(x^2, x*y^2, y^3));
+assert(set gens S === set {x, y, x^2*t, x*y^2*t, y^3*t});
+(A,B) = ehrhartRing({x^2,y^3}, t);
+assert(set gens A === set {x^2, y^3});
+assert(set gens B === set {x^2*t, y^3*t});
+///
+
+TEST ///
+-- Both Ehrhart algebras for a single point retain QQ[t]. With t as the only
+-- variable, the degree-one slice takes an empty product of base-variable
+-- factors and must return the unit in QQ[t].
+R = QQ[t];
+(A,B) = ehrhartRing({1_R}, t);
+assert(ring A === R and gens A === {1_R});
+assert(ring B === R and gens B === {t});
+///
 
 TEST ///
 -- The cached and retained invariants report exact multiplicity. Weights 2 and
