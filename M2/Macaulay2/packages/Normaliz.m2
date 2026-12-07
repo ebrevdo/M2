@@ -313,16 +313,20 @@ setNmzOption(String, Boolean) := (s, onoff) -> (
 	false)
     else (
 	nmzOptions#i#1 = onoff;
-	if s == "threads" then nmzOptions#i#2 = "-x=" | nmzNumberThreads;
 	true)
     )
 
 collectNmzOptions = () -> (
-    opts := " -f ";
-    for option in toList nmzOptions do if option#1 then opts = opts | option#2 | " ";
-    opts)
+    flags := for option in toList nmzOptions list (
+        if not option#1 then continue;
+        if option#0 == "threads" then (
+            if not instance(nmzNumberThreads, ZZ) or nmzNumberThreads < 1 then
+                error "nmzNumberThreads must be a positive integer";
+            option#2 | "=" | toString nmzNumberThreads)
+        else option#2);
+    demark(" ", prepend("-f", flags)))
 
-showNmzOptions = () -> ( << "The following options are set:" << endl; << collectNmzOptions() )
+showNmzOptions = () -> (<< "The following options are set:" << endl << collectNmzOptions() << endl)
 
 normaliz = method(Options => { allComputations => false, grading => {} })
 normaliz(Matrix, String) := opts -> (sgr, nmzMode) -> runNormaliz({(sgr, nmzMode)}, opts)
@@ -339,8 +343,9 @@ computeNmzCone = (project, s, opts) -> (
 
     -- runProgram takes shell text. Pass the entire project path as one argument.
     argument := "'" | demark("'\"'\"'", separate("'", toAbsolutePath project)) | "'";
-    runProgram(program, collectNmzOptions() | argument,
+    command := runProgram(program, collectNmzOptions() | " " | argument,
         Verbose => debugLevel > 0);
+    if debugLevel <= 0 and command#"error" != "" then stderr << command#"error" << flush;
 
     if not opts.allComputations then (
         if not fileExists(project | ".gen") then return;
@@ -631,6 +636,43 @@ intersectionValRingIdeals(Matrix, Ring) := opts -> (V, R) -> (
 ----------------------------------------------------------------------
 
 beginDocumentation()
+
+TEST ///
+-- An enabled thread limit tracks changes to its value, and invalid limits are
+-- rejected. A stand-in executable echoes the thread flag and emits a warning
+-- so the child process can check option forwarding and standard error at the
+-- default debug level.
+-- no-capture-flag: run a child M2 to observe standard error at the default debug level.
+dir = makeDirectory temporaryFileName();
+exe = dir | "/normbig";
+backend = findProgram("normaliz", "normaliz --help");
+exe << "#!/bin/sh\nfor arg do\n  case \"$arg\" in\n" <<
+    "    -x=*) echo \"thread limit $arg\" >&2;;\n" <<
+    "    -e) echo 'fixture warning: -e is ignored' >&2;;\n  esac\ndone\n" <<
+    "exec " << backend#"path" << "normaliz \"$@\"\n" << close;
+fileMode(0o755, exe);
+script = "check-normaliz-options.m2";
+script << "needsPackage(\"Normaliz\", FileName => " << format Normaliz#"source file" << ");\n" <<
+    "programPaths#\"normbig\" = " << format dir << ";\nnmzVersion = \"normbig\";\n" <<
+    "nmzNumberThreads = 1;\nsetNmzOption(\"threads\", true);\n" <<
+    "nmzNumberThreads = 2;\nshowNmzOptions();\nsetNmzOption(\"errorcheck\", true);\n" <<
+    "assert((normaliz(matrix {{1}}, \"normalization\"))#\"gen\" == matrix {{1}});\n" << close;
+child = runProgram(findProgram("M2-binary", "M2-binary --version"), "--script " | script);
+assert(match("-x=2", child#"output"));
+assert(member("thread limit -x=2", lines child#"error"));
+assert(member("fixture warning: -e is ignored", lines child#"error"));
+removeFile script;
+removeFile exe;
+removeDirectory dir;
+setNmzOption("threads", true);
+scan({0, -1, 1/2, "2"}, count -> (
+    nmzNumberThreads = count;
+    (result, err) := trap normaliz(matrix {{1}}, "normalization");
+    assert(toString err == "nmzNumberThreads must be a positive integer")));
+setNmzOption("threads", false);
+assert((normaliz(matrix {{1}}, "normalization"))#"gen" == matrix {{1}});
+nmzNumberThreads = 1;
+///
 
 TEST ///
 -- The selected legacy executable determines the lattice-ideal input keyword.
@@ -1516,9 +1558,9 @@ document {
      UL{
         {TT "-c", ":   control, gives you some access to 'control' data during the computation. When switched on, data will be printed on the screen."},
         {TT "-a", ":   allf, all files are written",},
-        {TT "-e", ":   errorcheck, when switched on the arithmetic tests will be performed, in order to assure that no arithmetic errors do occur. This may slow down the computations. This option is ignored if bigint is activated, since in this case no arithmetic errors can occur."},
+        {TT "-e", ": errorcheck requests arithmetic checks on legacy executables. Normaliz 3.10.4 ignores this switch and reports a warning. The package displays backend warnings on standard error."},
         {TT "-B", ":   bigint, use indefinite precision arithmetic",},
-        {TT "-x=<N>", ": threads, there ",TT "<N>"," stands for a positive integer limiting the number of threads that ", TT "Normaliz"," can access on your system. The default value is ", TT "<N>=",TEX"\\infty",". If you want to run ", TT "Normaliz"," in a strictly serial mode, choose ", TT "<N>=1",". If this option is enabled,",TT "<N>"," is taken as the value stored in the global variable ", TO "nmzNumberThreads","."}
+        {TT "-x=<N>", ": threads, there ",TT "<N>"," stands for a positive integer limiting the number of threads that ", TT "Normaliz"," can access on your system. The default value is ", TT "<N>=",TEX"\\infty",". If you want to run ", TT "Normaliz"," in a strictly serial mode, choose ", TT "<N>=1",". If this option is enabled,",TT "<N>"," is read from ", TO "nmzNumberThreads", " at each call."}
      },
      PARA{},"Note that it makes no sense to activate more than one of the computation mode options. The ", TT "-f", " option, which makes the ", TT ".gen, .inv, .cst", " files to be printed, is always set. The default value of all options is ", TT "false",".",
      PARA{}, "To check which options are set use ", TO showNmzOptions,".",
