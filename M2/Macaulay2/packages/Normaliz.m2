@@ -69,9 +69,12 @@ monomialSubalgebra = (L, R) -> new MonomialSubalgebra from {
 
 createMonomialSubalgebra = method()
 createMonomialSubalgebra List := L -> (
-    if not uniform L then error "createMonomialSubalgebra: monomials must be elements of the same ring"
-    else if #L == 0 then error "createMonomialSubalgebra: empty MonomialSubalgebra has no default coefficient ring";
-    monomialSubalgebra(L, ring L#0))
+    if #L == 0 then error "createMonomialSubalgebra: expected a nonempty list of monomials";
+    if not uniform L then error "createMonomialSubalgebra: monomials must be elements of the same ring";
+    R := class first L;
+    if not isPolynomialRing R or not all(L, m -> size m == 1 and leadCoefficient m == 1) then
+        error "createMonomialSubalgebra: expected monomials with coefficient one in a polynomial ring";
+    monomialSubalgebra(L, R))
 
 vars MonomialSubalgebra := R -> matrix(ring R, {R.generators})
 numgens MonomialSubalgebra := R -> #R.generators
@@ -492,6 +495,12 @@ runIntclMonIdeal = (I, nmzMode, t, opts) -> (
         map(ZZ^(#rows), ZZ^(numgens ring I), rows))
     else mons2intmat I;
     if t =!= null then expoVecs = expoVecs_(delete(c, toList(0..n)));
+    if nmzMode == "rees_algebra" and (numRows expoVecs == 0 or n == 0) then (
+        -- In the nonnegative orthant the zero ideal imposes Rees degree zero.
+        -- The unit ideal with no base variables gives the whole nonnegative ray.
+        degreeCoefficient := if numRows expoVecs == 0 then 1 else 0;
+        expoVecs = matrix {append(toList(n : 0), degreeCoefficient)};
+        nmzMode = "equations");
     result := runNormaliz(expoVecs, nmzMode, opts);
 
     if not hasNmzGenerators result then return;
@@ -499,21 +508,21 @@ runIntclMonIdeal = (I, nmzMode, t, opts) -> (
     -- Normaliz appends the homogenizing coordinate after the base coordinates.
     nmzData := result#"gen"_(insert(c, n, toList(0..<n)));
 
-    S1 := createMonomialSubalgebra intmat2mons(nmzData, R, 1, c);
-    S2 := createMonomialSubalgebra intmat2mons(nmzData, R);
+    S1 := monomialSubalgebra(intmat2mons(nmzData, R, 1, c), R);
+    S2 := monomialSubalgebra(intmat2mons(nmzData, R), R);
     S1.cache#"cone" = S2.cache#"cone" = result;
     (S1, S2))
 
 intclMonIdeal=method(Options => options normaliz)
 intclMonIdeal Ideal := opts -> I -> (
     result := runIntclMonIdeal(I, "rees_algebra", null, opts);
-    if result =!= null then (ideal gens result#0, result#1))
+    if result =!= null then (ideal vars result#0, result#1))
 
 -- if there is a free variable in the ring, it can be given as second argument
 intclMonIdeal(Ideal, RingElement) := opts -> (I, t) -> (
     if not member(t, gens ring I) then error "intclMonIdeal: second argument must be a variable of the ring of the ideal.";
     result := runIntclMonIdeal(I, "rees_algebra", t, opts);
-    if result =!= null then (ideal gens result#0, result#1))
+    if result =!= null then (ideal vars result#0, result#1))
 
 ----------------------------------------------------------------------
 -- Ehrhart ring
@@ -595,6 +604,58 @@ intersectionValRingIdeals(Matrix, Ring) := opts -> (V, R) -> (
 ----------------------------------------------------------------------
 
 beginDocumentation()
+
+TEST ///
+-- The Rees algebra of the zero ideal has only degree-zero generators. The
+-- test covers both a stored zero and an empty generator matrix, including a
+-- grading with the auxiliary variable in the middle of the ring.
+R = QQ[x,y];
+(J,S) = intclMonIdeal ideal(0_R);
+P = ring S;
+assert(numgens P == 3 and coefficientRing P === QQ);
+assert(ring J === P and J == ideal(0_P) and set gens S === set {P_0, P_1});
+R = (ZZ/7)[x,t,y];
+I = ideal map(R^1, R^0, 0);
+(J,S) = intclMonIdeal(I, t, grading => {2,3,1}, allComputations => true);
+assert(ring J === R and J == ideal(0_R) and ring S === R and set gens S === set {x,y});
+C = S.cache#"cone";
+assert(C#"equ" == matrix {{0,0,1}} and C#"inv"#"grading" == (2,3,1));
+///
+
+TEST ///
+-- Rees algebras with no base variables handle both the zero and unit ideals.
+-- The zero ideal gives scalars, and the unit ideal gives the polynomial ring
+-- in the auxiliary variable.
+K = QQ[];
+(J,S) = intclMonIdeal ideal(0_K);
+P = ring S;
+assert(numgens P == 1 and coefficientRing P === QQ);
+assert(ring J === P and J == ideal(0_P) and gens S === {});
+assert(S.cache#"cone"#"gen" == map(ZZ^0, ZZ^1, 0));
+(J,S) = intclMonIdeal ideal(1_K);
+P = ring S;
+assert(ring J === P and J == ideal(1_P) and gens S === {P_0});
+assert(S.cache#"cone"#"gen" == matrix {{1}});
+(J,S) = intclMonIdeal(ideal(1_P), P_0);
+assert(ring J === P and J == ideal(1_P) and ring S === P and gens S === {P_0});
+///
+
+TEST ///
+-- The monomial subalgebra constructor accepts monomials with coefficient one
+-- in a common polynomial ring. The rejected inputs include sums, zero, a
+-- coefficient other than one, a scalar, mixed rings, and the empty list.
+R = QQ[x,y];
+S = createMonomialSubalgebra {1_R, x*y, y^2};
+assert(ring S === R and gens S === {1_R, x*y, y^2});
+scan({{x,x+y}, {x,0_R}, {x,2*y}, {42}}, L -> (
+    (result, err) := trap createMonomialSubalgebra L;
+    assert(match("expected monomials with coefficient one", toString err))));
+T = (ZZ/7)[z];
+(result, err) = trap createMonomialSubalgebra {x,z};
+assert(match("same ring", toString err));
+(result, err) = trap createMonomialSubalgebra {};
+assert(match("nonempty list", toString err));
+///
 
 TEST ///
 -- The Rees calculation honors the input term order and chooses its auxiliary
@@ -1120,7 +1181,7 @@ document {
    Key => {createMonomialSubalgebra, (createMonomialSubalgebra,List)},
    Headline => "creates a monomial subalgebra",
    Usage => "createMonomialSubalgebra L",
-   Inputs => {List => "list of monomials that are the generators of the subalgebra"},
+   Inputs => {List => "a nonempty list of monomials with coefficient one in a common polynomial ring"},
    Outputs => { MonomialSubalgebra => " the subalgebra of the polynomial ring of the monomials that has the given monomials as generators"},
 PARA{},
 EXAMPLE lines ///
@@ -2080,6 +2141,7 @@ document {
      Key => {intclMonIdeal},
      Headline => "normalization of Rees algebra",
      "This function computes the integral closure of a monomial ideal ", TEX "I=(f_1,\\ldots,f_m)\\subset R", " in the polynomial ring R[t] and the normalization of its Rees algebra. The normalization of the Rees algebra is the integral closure of ", TEX "R[f_1t,\\ldots,f_mt]", " in R[t]. For a definition of the Rees algebra (or Rees ring) see Bruns and Herzog, Cohen-Macaulay rings, Cambridge University Press 1998, p. 182. ",
+     PARA{}, "The Rees algebra of the zero ideal consists of the base ring in degree zero. Over a polynomial ring with no variables, the Rees algebra of the unit ideal is ", TEX "R[t]", ". In both cases the returned subalgebra stores the computed cone in its cache.",
      }
 
 document {
