@@ -94,10 +94,6 @@ nmzFile="";        -- Internal name of the data files
 nmzVersion="";     -- normaliz
 nmzMinExecVersion="2.11"; -- minimal normaliz version
 
-normalizProgram = findProgram("normaliz", "normaliz --help",
-    Verbose => debugLevel > 0, MinimumVersion => (nmzMinExecVersion,
-	"normaliz --version | head -1 | cut -d' ' -f 2 | tr -d '\n'"))
-
 -- FIXME: not thread-safe
 -- Each option has a name, an enabled flag and a command line switch.
 nmzOptions = new MutableList from {
@@ -131,13 +127,13 @@ checkNmzFile = caller -> (
     if nmzFile == "" then error(caller | ": No filename specified.");
     nmzFile)
 
--- get the normaliz executable with full path
-getNmzExec = () -> (
-    if nmzVersion != "" then (
-	if not member(nmzVersion, {"norm64", "normbig", "normaliz"})
-	then error "nmzVersion must be one of the following: normaliz normbig norm64"
-	else nmzVersion)
-    else "normaliz")
+findNmzProgram = memoize(name -> (
+    if not member(name, {"normaliz", "norm64", "normbig"}) then
+        error "nmzVersion must be one of the following: normaliz normbig norm64";
+    findProgram(name, name | " --help", Verbose => debugLevel > 0,
+        MinimumVersion => (nmzMinExecVersion, name | " --version | head -1 | cut -d' ' -f 2"))))
+
+getNmzProgram = () -> findNmzProgram if nmzVersion == "" then "normaliz" else nmzVersion
 
 -- Only retire Normaliz files. Other files with the same basename belong to the user.
 nmzMatrixSuffixes = {"gen", "egn", "esp", "tri", "typ", "ht1", "ext", "tgn", "lat", "mod", "msp", "ogn"}
@@ -196,7 +192,7 @@ changeColumns = (M, f, s) -> (
 ----------------------------------------------------------------------
 
 -- writes the given data in a normaliz input file
-doWriteNmzData = (project, matrices) -> (
+doWriteNmzData = (program, project, matrices) -> (
     outf := project | ".in" << "";
     for p in matrices do (
 	sgr := p#0;
@@ -211,14 +207,14 @@ doWriteNmzData = (project, matrices) -> (
 	    outf << s << endl;
 	    );
 	-- Until version 3.9.4, input type normal_toric_ideal was called lattice_ideal
-	if normalizProgram#"version" < "3.10" and nmzMode == "normal_toric_ideal" then nmzMode = "lattice_ideal";
+	if program#"version" < "3.10" and nmzMode == "normal_toric_ideal" then nmzMode = "lattice_ideal";
 	outf << nmzMode << endl);
     outf << close)
 
 -- writes the given data in a normaliz input file
 writeNmzData = method()
 writeNmzData(Matrix, String) := (sgr, nmzMode) -> writeNmzData {(sgr, nmzMode)}
-writeNmzData List := matrices -> doWriteNmzData(checkNmzFile "writeNmzData", matrices)
+writeNmzData List := matrices -> doWriteNmzData(getNmzProgram(), checkNmzFile "writeNmzData", matrices)
 
 -- Read the matrices in one output file, including the constraint blocks in .cst.
 readNmzMatrices = (project, nmzSuffix) -> (
@@ -338,11 +334,12 @@ runNormaliz = method(Options => options normaliz)
 runNormaliz(Matrix, String) := opts -> (sgr, nmzMode) -> runNormaliz({(sgr, nmzMode)}, opts)
 computeNmzCone = (project, s, opts) -> (
     if 0 < #opts.grading then s = append(s, (matrix {opts.grading}, "grading"));
-    doWriteNmzData(project, s);
+    program := getNmzProgram();
+    doWriteNmzData(program, project, s);
 
     -- runProgram takes shell text. Pass the entire project path as one argument.
     argument := "'" | demark("'\"'\"'", separate("'", toAbsolutePath project)) | "'";
-    runProgram(normalizProgram, getNmzExec(), collectNmzOptions() | argument,
+    runProgram(program, collectNmzOptions() | argument,
         Verbose => debugLevel > 0);
 
     if not opts.allComputations then (
@@ -634,6 +631,36 @@ intersectionValRingIdeals(Matrix, Ring) := opts -> (V, R) -> (
 ----------------------------------------------------------------------
 
 beginDocumentation()
+
+TEST ///
+-- The selected legacy executable determines the lattice-ideal input keyword.
+-- The private stubs report versions on opposite sides of the keyword change.
+-- no-capture-flag: use private executable search paths for the two legacy names.
+dir = makeDirectory temporaryFileName();
+nmzFilename = dir | "/input";
+scan({("norm64", "3.9.4", "lattice_ideal"), ("normbig", "3.10", "normal_toric_ideal")},
+    (name, release, inputType) -> (
+        exe := dir | "/" | name;
+        exe << "#!/bin/sh\ncase \"$1\" in\n"
+            << "--help) exit 0;;\n--version) echo Normaliz " << release << "; exit 0;;\nesac\n"
+            << "for project do :; done\n"
+            << "test \"$(tail -n 1 \"$project.in\")\" = " << inputType << " || exit 1\n"
+            << "printf '1\\n1\\n1\\n' > \"$project.gen\"\n"
+            << "echo 'integer rank = 1' > \"$project.inv\"\n" << close;
+        fileMode(0o755, exe);
+        programPaths#name = dir;
+        nmzVersion = name;
+        writeNmzData(matrix {{1,-1}}, "normal_toric_ideal");
+        assert(last lines get(nmzFilename | ".in") == inputType);
+        C := normaliz(matrix {{1,-1}}, "normal_toric_ideal");
+        assert(C#"gen" == matrix {{1}} and C#"inv"#"rank" == 1);
+        removeFile exe));
+rmNmzFiles();
+removeDirectory dir;
+nmzVersion = "normaliz";
+assert((normaliz(matrix {{1}}, "normalization"))#"gen" == matrix {{1}});
+nmzVersion = "";
+///
 
 TEST ///
 -- Support-only computation returns constraints without a generator basis.
@@ -1075,8 +1102,8 @@ PARA{},"If you want to change the directory where the files are saved (default i
 
 document {
   Key => "nmzVersion",
-  Headline => "global variable holding the Normaliz version",
-PARA{},"The executable of the program ",  TT "Normaliz",  ". The package Normaliz uses the version stored in the global variable nmzVersion. It can be ", TT "normaliz", ", ",  TT "norm 64",  " or ",  TT "normbig", ". If no version is specified it will use ",  TT "normaliz", ". This can be used to use executables of Normaliz version 2.5 with this version of the Macaulay package.",
+  Headline => "name of the Normaliz executable",
+PARA{}, "The default empty string and ", TT "normaliz", " select the normaliz executable. The legacy names ", TT "norm64", " and ", TT "normbig", " select separate executables when installed. On first use the package locates the selected name with ", TO findProgram, " and checks that its version is at least 2.11. The selected executable's version determines the input format.",
 EXAMPLE lines ///
 nmzVersion
 nmzVersion="normbig";
