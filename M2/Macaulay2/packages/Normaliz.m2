@@ -172,10 +172,11 @@ changeColumns = (M, f, s) -> (
 
 -- writes the given data in a normaliz input file
 doWriteNmzData = (program, project, matrices) -> (
-    if #matrices > 0 and all(matrices, (M, mode) ->
-        member(mode, {"equations", "congruences"}) and numRows M == 0) then (
-        dimensions := unique apply(matrices, (M, mode) ->
-            if mode == "equations" then numColumns M else numColumns M - 1);
+    constraints := select(matrices, p -> p#1 != "grading");
+    if #constraints > 0 and all(constraints, p ->
+        member(p#1, {"equations", "congruences"}) and numRows p#0 == 0) then (
+        dimensions := unique apply(constraints, p ->
+            if p#1 == "equations" then numColumns p#0 else numColumns p#0 - 1);
         if #dimensions != 1 or first dimensions < 0 then
             error "Normaliz: empty constraint matrices must specify a common ambient dimension";
         -- A congruence modulo one conveys the dimension even when it is zero.
@@ -656,6 +657,12 @@ TEST ///
 R = QQ[x,y];
 T = map(ZZ^0, ZZ^2, 0);
 F = map(ZZ^0, ZZ^3, 0);
+C = normaliz {{T, "equations"}, {F, "congruences"}};
+assert(set entries C#"gen" == set entries id_(ZZ^2));
+C = normaliz {{matrix {{1,1}}, "normalization"}};
+assert(C#"gen" == matrix {{1,1}});
+(result, err) = trap torusInvariants(T, R, grading => {1});
+assert(match("[Dd]imension", toString err));
 scan({torusInvariants(T, R), finiteDiagInvariants(F, R), diagInvariants(T, F, R)}, S -> (
     assert(ring S === R and set gens S === set {x,y});
     assert(set entries S.cache#"cone"#"gen" == set entries id_(ZZ^2))));
