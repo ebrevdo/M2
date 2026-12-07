@@ -126,13 +126,17 @@ nmzOptions = new MutableList from {
 --  filenames and paths
 ----------------------------------------------------------------------
 
+retainedNmzFile = () -> (
+    if nmzDataPath == "" or first nmzFilename == "/" then nmzFilename
+    else concatenate(nmzDataPath, if last nmzDataPath != "/" then "/", nmzFilename))
+
 -- sets the file for the exchange of data
-setNmzFile = () -> nmzFile = if nmzFilename != "" then nmzDataPath | nmzFilename else temporaryFileName()
+setNmzFile = () -> nmzFile = if nmzFilename != "" then retainedNmzFile() else temporaryFileName()
 
 -- checks if the user specified a new filename
 checkNmzFile = errorMsg -> (
     -- if the user specified a filename, we use it.
-    if nmzFilename != "" then nmzFile = nmzDataPath | nmzFilename
+    if nmzFilename != "" then nmzFile = retainedNmzFile()
     -- otherwise, there should be a temporary one.
     else if nmzFile == "" then error(errorMsg | ": No filename specified."))
 
@@ -351,10 +355,10 @@ runNormaliz List := opts -> s -> (
     if 0 < #opts.grading then s = append(s, (matrix {opts.grading}, "grading"));
     doWriteNmzData s;
 
-    dir := select(".*/", nmzFile);
-    runDir := if dir != {} then dir#0 else null;
-    runProgram(normalizProgram, getNmzExec(), collectNmzOptions() | baseFilename nmzFile,
-	RunDirectory => runDir, Verbose => debugLevel > 0);
+    -- runProgram takes shell text. Pass the entire project path as one argument.
+    project := "'" | demark("'\"'\"'", separate("'", toAbsolutePath nmzFile)) | "'";
+    runProgram(normalizProgram, getNmzExec(), collectNmzOptions() | project,
+        Verbose => debugLevel > 0);
 
     -- return nothing if .gen is not generated
     if not nmzGen then ( if nmzFilename == "" then rmNmzFiles(); return );
@@ -628,6 +632,25 @@ intersectionValRingIdeals(Matrix, Ring) := opts -> (V, R) -> (
 ----------------------------------------------------------------------
 
 beginDocumentation()
+
+TEST ///
+-- Retained projects use the same path for writing, reading, and cleanup. The
+-- directory is tested with and without a trailing slash. The space,
+-- apostrophe, and dollar sign exercise shell quoting.
+dir = temporaryFileName() | " space directory";
+makeDirectory dir;
+scan({dir, dir | "/"}, path -> (
+    nmzDataPath = path;
+    nmzFilename = "project's $name";
+    prefix := dir | "/" | nmzFilename;
+    C := normaliz(matrix {{1,1}}, "normalization");
+    assert(fileExists(prefix | ".gen"));
+    assert(C#"gen" == matrix {{1,1}} and readNmzData "gen" == C#"gen");
+    rmNmzFiles();
+    assert(not fileExists(prefix | ".gen"))));
+nmzDataPath = "";
+removeDirectory dir;
+///
 
 document {
      Key => Normaliz,
