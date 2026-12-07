@@ -126,15 +126,11 @@ nmzOptions = new MutableList from {
 --  filenames and paths
 ----------------------------------------------------------------------
 
--- sets the file for the exchange of data
-setNmzFile = () -> nmzFile = if nmzFilename != "" then nmzDataPath | nmzFilename else temporaryFileName()
-
--- checks if the user specified a new filename
-checkNmzFile = errorMsg -> (
-    -- if the user specified a filename, we use it.
-    if nmzFilename != "" then nmzFile = nmzDataPath | nmzFilename
-    -- otherwise, there should be a temporary one.
-    else if nmzFile == "" then error(errorMsg | ": No filename specified."))
+-- Explicit readers and writers use the retained project selected by the user.
+checkNmzFile = caller -> (
+    if nmzFilename != "" then nmzFile = nmzDataPath | nmzFilename;
+    if nmzFile == "" then error(caller | ": No filename specified.");
+    nmzFile)
 
 -- get the normaliz executable with full path
 getNmzExec = () -> (
@@ -144,12 +140,17 @@ getNmzExec = () -> (
 	else nmzVersion)
     else "normaliz")
 
--- removes the files created for and by normaliz
+-- Only retire Normaliz files. Other files with the same basename belong to the user.
+nmzMatrixSuffixes = {"gen", "egn", "esp", "tri", "typ", "ht1", "ext", "tgn"}
+nmzFileSuffixes = nmzMatrixSuffixes | {"in", "out", "inv", "sup", "cst", "lat", "mod", "msp", "dec", "ogn"}
+
+removeNmzProject = project -> scan(nmzFileSuffixes, suffix -> (
+    file := project | "." | suffix;
+    if fileExists file then removeFile file))
+
 rmNmzFiles = () -> (
-    suffixes := {"in","gen","out","sup","egn","esp","inv","tri","typ","ht1","ext","cst","tgn","lat","mod","dec"};
-    checkNmzFile("rmNmzFiles");
-    for s in suffixes do if fileExists(nmzFile | "." | s) then removeFile(nmzFile | "." | s);
-    nmzFilename = "");
+    removeNmzProject checkNmzFile "rmNmzFiles";
+    nmzFilename = "")
 
 ----------------------------------------------------------------------
 --  parsing normaliz output (not exported)
@@ -196,11 +197,8 @@ changeColumns = (M, f, s) -> (
 ----------------------------------------------------------------------
 
 -- writes the given data in a normaliz input file
-doWriteNmzData = method()
--- writes several matrices in a normaliz input file
-doWriteNmzData List := matrices -> (
-    checkNmzFile("doWriteNmzData");
-    outf := nmzFile | ".in" << "";
+doWriteNmzData = (project, matrices) -> (
+    outf := project | ".in" << "";
     for p in matrices do (
 	sgr := p#0;
 	nmzMode := p#1;
@@ -220,33 +218,17 @@ doWriteNmzData List := matrices -> (
 
 -- writes the given data in a normaliz input file
 writeNmzData = method()
-writeNmzData(Matrix, String) := (sgr, nmzMode) -> doWriteNmzData {(sgr, nmzMode)}
-writeNmzData List := matrices -> doWriteNmzData matrices
+writeNmzData(Matrix, String) := (sgr, nmzMode) -> writeNmzData {(sgr, nmzMode)}
+writeNmzData List := matrices -> doWriteNmzData(checkNmzFile "writeNmzData", matrices)
 
--- reads the Normaliz output file with the specified suffix
--- suffix should not be inv, in or out
-readNmzData = method(TypicalValue => Matrix)
-readNmzData String := nmzSuffix -> (
-    if member(nmzSuffix, {"inv", "in", "out", "cst"})
-    then error("readNmzData: ",
-	"to read .inv use getNumInvs(), ",
-	"to read .cst use readMultipleNmzData, ",
-	"to read .out or .in there is no function provided");
-    L := readMultipleNmzData if nmzSuffix == "sup" then "cst" else nmzSuffix; -- for backward compatibility
-    L#0)
+-- Read the matrices in one output file, including the constraint blocks in .cst.
+readNmzMatrices = (project, nmzSuffix) -> (
+    if not fileExists(project | "." | nmzSuffix)
+    then error("readMultipleNmzData: No file ", project, ".", nmzSuffix, " found. Perhaps you need to activate another option.");
 
--- reads several matrices from one output file and returns them as list
--- at the moment (!) necessary only for the suffix "cst"
-readMultipleNmzData = method()
-readMultipleNmzData String := nmzSuffix -> (
-    checkNmzFile("readMultipleNmzData");
+    if debugLevel > 0 then << "--reading " << project << "." << nmzSuffix << endl;
 
-    if not fileExists(nmzFile | "." | nmzSuffix)
-    then error("readMultipleNmzData: No file ", nmzFile, ".", nmzSuffix, " found. Perhaps you need to activate another option.");
-
-    if debugLevel > 0 then << "--reading " << nmzFile << "." << nmzSuffix << endl;
-
-    s := lines get(nmzFile | "." | nmzSuffix);
+    s := lines get(project | "." | nmzSuffix);
 
     L := {};
     i := 0;
@@ -265,22 +247,32 @@ readMultipleNmzData String := nmzSuffix -> (
         i = j = j + 1);
     L)
 
+readMultipleNmzData = method()
+readMultipleNmzData String := suffix -> readNmzMatrices(checkNmzFile "readMultipleNmzData", suffix)
+
+readNmzData = method(TypicalValue => Matrix)
+readNmzData String := nmzSuffix -> (
+    if member(nmzSuffix, {"inv", "in", "out", "cst"})
+    then error("readNmzData: ",
+        "to read .inv use getNumInvs(), ",
+        "to read .cst use readMultipleNmzData, ",
+        "to read .out or .in there is no function provided");
+    first readMultipleNmzData if nmzSuffix == "sup" then "cst" else nmzSuffix)
+
 ----------------------------------------------------------------------
 -- retrieving normaliz numerical invariants
 ----------------------------------------------------------------------
 
-getNumInvs = () -> (
+readNmzInvs = project -> (
     numInvs := {};
     key := "";
     inv := 0;
 
-    checkNmzFile("getNumInvs");
+    if not fileExists(project | ".inv")
+    then error("getNumInvs: No file " | project | ".inv" | " found.");
 
-    if not fileExists(nmzFile | ".inv")
-    then error("getNumInvs: No file " | nmzFile | ".inv" | " found.");
-
-    if debugLevel > 0 then << "--reading " << nmzFile << ".inv" << endl;
-    s := lines get(nmzFile | ".inv");
+    if debugLevel > 0 then << "--reading " << project << ".inv" << endl;
+    s := lines get(project | ".inv");
 
     hashTable for i from 0 to #s - 1 list (  -- for each line in the file
 	key = "";
@@ -311,6 +303,8 @@ getNumInvs = () -> (
 		);
 	    );
 	{key, inv}))
+
+getNumInvs = () -> readNmzInvs checkNmzFile "getNumInvs"
 
 ----------------------------------------------------------------------
 -- running normaliz (with options)
@@ -345,40 +339,54 @@ normaliz List := opts -> L -> runNormaliz(L, opts)
 -- FIXME: why the duplicate?
 runNormaliz = method(Options => options normaliz)
 runNormaliz(Matrix, String) := opts -> (sgr, nmzMode) -> runNormaliz({(sgr, nmzMode)}, opts)
-runNormaliz List := opts -> s -> (
-    setNmzFile();
-
+computeNmzCone = (project, s, opts) -> (
     if 0 < #opts.grading then s = append(s, (matrix {opts.grading}, "grading"));
-    doWriteNmzData s;
+    doWriteNmzData(project, s);
 
-    dir := select(".*/", nmzFile);
-    runDir := if dir != {} then dir#0 else null;
-    runProgram(normalizProgram, getNmzExec(), collectNmzOptions() | baseFilename nmzFile,
-	RunDirectory => runDir, Verbose => debugLevel > 0);
+    -- runProgram takes shell text. Pass the entire project path as one argument.
+    argument := "'" | demark("'\"'\"'", separate("'", toAbsolutePath project)) | "'";
+    runProgram(normalizProgram, getNmzExec(), collectNmzOptions() | argument,
+        Verbose => debugLevel > 0);
 
     -- return nothing if .gen is not generated
-    if not nmzGen then ( if nmzFilename == "" then rmNmzFiles(); return );
+    if not nmzGen then return;
 
     if not opts.allComputations then (
-	nmzData := readNmzData "gen";
-	rc := new RationalCone from { "gen" => nmzData, "inv" => getNumInvs() };
-	if nmzFilename == "" then rmNmzFiles();
-	return rc);
+	nmzData := first readNmzMatrices(project, "gen");
+	return new RationalCone from { "gen" => nmzData, "inv" => readNmzInvs project });
 
     -- read all files written
-    files := { "inv" => getNumInvs() };
-    suffixes := { "gen","egn","esp","tri","typ","ht1","ext","tgn" };
-    for s in suffixes do if fileExists(nmzFile | "." | s) then files = append(files, s => readNmzData s);
+    files := { "inv" => readNmzInvs project };
+    for suffix in nmzMatrixSuffixes do if fileExists(project | "." | suffix) then
+        files = append(files, suffix => first readNmzMatrices(project, suffix));
 
-    L := readMultipleNmzData "cst";
+    L := readNmzMatrices(project, "cst");
     files = append(files, "sup" => L#0);
     files = append(files, "equ" => L#1);
     files = append(files, "cgr" => L#2);
 
-    C := new RationalCone from files;
+    new RationalCone from files)
 
-    if nmzFilename == "" then rmNmzFiles();
-    C)
+runNormaliz List := opts -> s -> (
+    retained := nmzFilename != "";
+    destination := if retained then nmzDataPath | nmzFilename else "";
+    nmzFile = destination;
+    -- Stage beside a retained project so moveFile stays on the same filesystem.
+    -- mkdir also prevents two writers from publishing under one name simultaneously.
+    dir := if retained then destination | ".nmz-tmp" else temporaryFileName();
+    mkdir dir;
+    project := dir | "/" | if retained then baseFilename destination else "cone";
+    (result, err) := trap (
+        cone := computeNmzCone(project, s, opts);
+        if retained then (
+            removeNmzProject destination;
+            parent := substring(0, #destination - #baseFilename destination, destination);
+            scan(select(readDirectory dir, f -> f != "." and f != ".."), f ->
+                moveFile(dir | "/" | f, parent | f)));
+        cone);
+    scan(reverse findFiles dir, f -> if isDirectory f then removeDirectory f else removeFile f);
+    if err =!= null then error err;
+    result)
 
 ----------------------------------------------------------------------
 -- intmats to/from monomials (not exported)
@@ -628,6 +636,28 @@ intersectionValRingIdeals(Matrix, Ring) := opts -> (V, R) -> (
 ----------------------------------------------------------------------
 
 beginDocumentation()
+
+TEST ///
+-- Reusing a retained project retires stale output and preserves unrelated
+-- files. The first cone contains a line and writes .msp. The second is
+-- pointed and runs with allf disabled. A failed rerun leaves the saved basis
+-- readable.
+nmzFilename = temporaryFileName();
+prefix = nmzFilename;
+(prefix | ".notes") << "keep" << close;
+setNmzOption("allf", true);
+C = normaliz(matrix {{1,0},{-1,0},{0,1}}, "integral_closure", allComputations => true);
+assert(fileExists(prefix | ".ext") and fileExists(prefix | ".msp"));
+setNmzOption("allf", false);
+C = normaliz(matrix {{1,1}}, "normalization", allComputations => true);
+assert(C#"gen" == matrix {{1,1}} and not C#?"ext");
+assert(not fileExists(prefix | ".ext") and not fileExists(prefix | ".msp"));
+(result, err) = trap normaliz(matrix {{1}}, "unknown_mode");
+assert(match("unknown_mode", toString err) and readNmzData "gen" == C#"gen");
+assert(get(prefix | ".notes") == "keep");
+removeFile(prefix | ".notes");
+rmNmzFiles();
+///
 
 document {
      Key => Normaliz,
@@ -974,7 +1004,7 @@ setNmzOption("allf",true);
 R=ZZ/37[x,y,z];
 ehrhartRing {x^0,x^2,y^3,z^5};
 ///,
-PARA{}, "Now all the files created by ", TT "Normaliz", " are saved as ", TT "polytope.suffix", ". The generators of the integral closure are in the file with suffix ", TT "gen", ", and the functions of the package return always the content of this file. The support hyperplanes, the defining equations and congruences are printed into the file with suffix ", TT "cst", ". For more suffixes see ", TO "output files written by Normaliz", ".  Use ", TO readNmzData , " to read the files into Macaulay 2 provided they have been written, except for the suffix ", TT "cst", " you should use ", TO readMultipleNmzData," as there are several matrices in this file. Which files are written depends on the input data and on the \"computation mode\" which is determined by the options set, here the option ", TT "allf", " means that all possible data is written. For more options see ", TO setNmzOption, ".",
+PARA{}, "Now all the files created by ", TT "Normaliz", " are saved as ", TT "polytope.suffix", ". Reusing the name replaces the previous project's Normaliz files after a successful computation. The generators of the integral closure are in the file with suffix ", TT "gen", ", and the functions of the package return always the content of this file. The support hyperplanes, the defining equations and congruences are printed into the file with suffix ", TT "cst", ". For more suffixes see ", TO "output files written by Normaliz", ".  Use ", TO readNmzData , " to read the files into Macaulay 2 provided they have been written, except for the suffix ", TT "cst", " you should use ", TO readMultipleNmzData," as there are several matrices in this file. Which files are written depends on the input data and on the \"computation mode\" which is determined by the options set, here the option ", TT "allf", " means that all possible data is written. For more options see ", TO setNmzOption, ".",
 EXAMPLE lines ///
 extremeRays=readNmzData "ext"
 constraints=readMultipleNmzData "cst"
