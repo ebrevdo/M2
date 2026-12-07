@@ -146,22 +146,6 @@ rmNmzFiles = () -> (
 --  parsing normaliz output (not exported)
 ----------------------------------------------------------------------
 
--- returns the next number in the string s, and the remaining string
-getNumber = method()
-getNumber String := s -> (
-    l := regex("[0-9-]+", s);
-    if instance(l, Nothing) then error "getNumber: no number found in the string.";
-    if l#0#0 != 0 then error "getNumber: string must begin with a number";
-    (substring(l#0, s), substring(l#0#0 + l#0#1, s)))
-
--- returns the next word (marked by whitespaces) in the string s, starting at position j and replaces "_" by " ", and the position of the first whitespace
--- if s contains no whitespace, the returned position is not in the string!
-getKeyword = (s, j) -> (
-    l := regex("[[:alnum:]_-]+", j, s);
-    if instance(l, Nothing) then error "getKeyword: no word found in the string.";
-    if l#0#0 != j then << "warning: getKeyword: no word at the beginning of the string.";
-    replace("_", " ", substring(l#0, s)), l#0#0 + l#0#1)
-
 -- eliminates whitespaces and -, and transforms the next letter to upper case if possible
 elimWhitespaces = s -> (
     tmp := "";
@@ -221,7 +205,11 @@ writeNmzData = method()
 writeNmzData(Matrix, String) := (sgr, nmzMode) -> writeNmzData {(sgr, nmzMode)}
 writeNmzData List := matrices -> doWriteNmzData(getNmzProgram(), checkNmzFile "writeNmzData", matrices)
 
-nmzIntegerRow = s -> apply(select("-?[0-9]+", s), value)
+nmzInteger = s -> (
+    if not match("^-?[0-9]+$", s) then error("Normaliz: expected an integer, got ", s);
+    value s)
+
+nmzIntegerRow = s -> apply(select("\\S+", s), nmzInteger)
 
 -- Read the matrices in one output file, including the constraint blocks in .cst.
 readNmzMatrices = (project, nmzSuffix) -> (
@@ -264,45 +252,47 @@ readNmzData String := nmzSuffix -> (
 ----------------------------------------------------------------------
 
 readNmzInvs = project -> (
-    numInvs := {};
-    key := "";
-    inv := 0;
-
-    if not fileExists(project | ".inv")
-    then error("getNumInvs: No file " | project | ".inv" | " found.");
-
+    if not fileExists(project | ".inv") then error("getNumInvs: No file ", project, ".inv found.");
     if debugLevel > 0 then << "--reading " << project << ".inv" << endl;
     s := lines get(project | ".inv");
-
-    hashTable for i from 0 to #s - 1 list (  -- for each line in the file
-	key = "";
-	if match("^integer", s#i) then (
-	    local j;
-	    (key, j) = getKeyword(s#i, 8);
-	    -- "multiplicity" was renamed to "multiplicity num" in 3.10.5
-	    if key == "multiplicity num" then key = "multiplicity";
-	    inv = value(getNumber substring(j + 3, s#i))#0;
-	    )
-	else(
-	    if match("^boolean", s#i) then (
-		(key, j) = getKeyword(s#i, 8);
-		inv = s#i#(j + 3) == "t")
-	    else (
-		if match("^vector", s#i) then (
-		    (len, str) := getNumber substring(7, s#i);
-		    (key, j) = getKeyword(str, 1);
-		    -- new keys added in 3.10.5
-		    if match("^hilbert series cyclo", key) then continue;
-		    inv = {};
-		    --   en:="";
-		    --str=substring(j+10+#len,s#i);
-		    t:= replace(".* = ","",s#i);
-		    u:= select("[0-9-]+",t);
-		    inv=toSequence(apply(u,value));
-		    );
-		);
-	    );
-	{key, inv}))
+    invs := new MutableHashTable;
+    i := 0;
+    while i < #s do (
+        record := separate("=", s#i);
+        i = i + 1;
+        if #record != 2 then continue;
+        header := select("\\S+", first record);
+        if #header < 2 then continue;
+        kind := first header;
+        key := replace("_", " ", last header);
+        data := select("\\S+", last record);
+        if kind == "integer" then (
+            -- Normaliz 3.10.5 renamed the multiplicity numerator.
+            if key == "multiplicity num" then key = "multiplicity";
+            if #data != 1 then error("getNumInvs: expected one integer for ", key);
+            invs#key = nmzInteger first data)
+        else if kind == "boolean" then (
+            if #data != 1 or not member(first data, {"true", "false", "t", "f"}) then
+                error("getNumInvs: expected a boolean for ", key);
+            invs#key = member(first data, {"true", "t"}))
+        else if kind == "vector" then (
+            if match("^hilbert series cyclo", key) then continue;
+            if #header != 3 or nmzInteger header#1 != #data then
+                error("getNumInvs: wrong vector length for ", key);
+            invs#key = toSequence apply(data, nmzInteger))
+        else if kind == "matrix" then (
+            if #header != 4 then error("getNumInvs: expected matrix dimensions for ", key);
+            (height, width) := (nmzInteger header#1, nmzInteger header#2);
+            if height < 0 or width < 0 then error("getNumInvs: negative matrix dimension for ", key);
+            if i + height > #s then error("getNumInvs: incomplete matrix for ", key);
+            rows := for j from i to i + height - 1 list nmzIntegerRow s#j;
+            if any(rows, row -> #row != width) then error("getNumInvs: wrong matrix width for ", key);
+            invs#key = map(ZZ^height, ZZ^width, rows);
+            i = i + height));
+    if invs#?"multiplicity" and invs#?"multiplicity denom" then (
+        m := invs#"multiplicity" / invs#"multiplicity denom";
+        invs#"multiplicity" = if denominator m == 1 then numerator m else m);
+    new HashTable from invs)
 
 getNumInvs = () -> readNmzInvs checkNmzFile "getNumInvs"
 
@@ -621,6 +611,43 @@ intersectionValRingIdeals(Matrix, Ring) := opts -> (V, R) -> (
 ----------------------------------------------------------------------
 
 beginDocumentation()
+
+TEST ///
+-- The cached and retained invariants report exact multiplicity. Weights 2 and
+-- 3 on the nonnegative orthant give Hilbert series 1/((1-t^2)(1-t^3)) and
+-- multiplicity 1/6.
+nmzFilename = temporaryFileName();
+C = normaliz(id_(ZZ^2), "integral_closure", grading => {2,3});
+invs = C#"inv";
+assert(getNumInvs() === invs and not invs#?"");
+assert(invs#"multiplicity" === 1/6 and invs#"multiplicity denom" === 6);
+Q = invs#"hilbert quasipolynomial";
+d = invs#"hilbert quasipolynomial denom";
+assert(numRows Q == 6 and numColumns Q == 2 and d == 6);
+-- Count monomials of weighted degree n in two variables of weights 2 and 3.
+scan(0..17, n -> (
+    h := #select(0..(n//3), j -> even(n - 3*j));
+    assert(Q_(n%6, 0) + n * Q_(n%6, 1) == d * h)));
+rmNmzFiles();
+///
+
+TEST ///
+-- The invariant reader accepts both multiplicity names and skips unknown
+-- records. The matrix fixtures check that a declared width survives zero rows
+-- and that a truncated block raises an error.
+nmzFilename = temporaryFileName();
+file = nmzFilename | ".inv";
+file << "integer multiplicity_denom = 6\nunknown future_record = 47\n" <<
+    "matrix 0 3 empty_matrix =\ninteger multiplicity_num = 2\n" << close;
+assert(getNumInvs() === hashTable {"multiplicity" => 1/3, "multiplicity denom" => 6,
+    "empty matrix" => map(ZZ^0, ZZ^3, 0)});
+file << "integer multiplicity = 7\n" << close;
+assert((getNumInvs())#"multiplicity" === 7);
+file << "matrix 2 1 hilbert_quasipolynomial =\n5\n" << close;
+(result, err) = trap getNumInvs();
+assert(match("incomplete matrix.*hilbert quasipolynomial", toString err));
+rmNmzFiles();
+///
 
 TEST ///
 -- An action matrix with no rows imposes no constraints. The examples exercise
@@ -1567,7 +1594,17 @@ document {
      Headline => "returns the numerical invariants computed",
      Usage => "getNumInvs()",
      Outputs => {HashTable => "the numerical invariants"},
-     PARA{},"This function returns a hashtable containing the invariants printed to the file with suffix ", TT "inv", ", if the files are kept, i.e., if a filename is specified (see ", TO "Keeping results of the computation by Normaliz", "). The key of an entry is a ", TO String, " describing the invariant, the value is the invariant, namely an ", TO ZZ, " for rank, index, multiplicity, a ", TO Sequence, " for the grading, the Hilbert series and the Hilbert quasi-polynomial and a ", TO Boolean, " for graded and primary (in the case of a Rees algebra).",
+     PARA{}, "This function reads the numerical invariants from a retained ", TT ".inv",
+     " file. The same table is available under the key ", TT "inv", " in a computed cone. See ",
+     TO "Keeping results of the computation by Normaliz", ".",
+     PARA{}, "The keys are strings. Rank and index are integers. The value at ", TT "multiplicity",
+     " is the exact multiplicity, an integer or a rational number. The grading and Hilbert series vectors are sequences. Flags such as ",
+     TT "graded", " are booleans.",
+     PARA{}, "When the file contains a matrix under ", TT "hilbert quasipolynomial",
+     ", its rows give the constituent polynomials in residue order, starting at zero. For sufficiently large degrees ",
+     TEX "n", ", use row ", TEX "n \\bmod p", ", where ", TEX "p",
+     " is the number of rows. Column ", TEX "j", " gives the coefficient of ", TEX "n^j",
+     " multiplied by the common denominator stored under ", TT "hilbert quasipolynomial denom", ".",
      EXAMPLE lines ///
           R=ZZ/37[x,y,t];
           I=ideal(x^3,x^2*y,y^3);
@@ -1587,7 +1624,7 @@ TEST ///
 {0, 0, 0, 1}});
           normaliz(sgr,"integral_closure");
           n=getNumInvs();
-          assert ( n#"hilbert basis elements"==19 and n#"number extreme rays"==4 and n#"rank"==4 and n#"number support hyperplanes"==4 and n#"graded"==true and n#"degree 1 elements"==18 and n#"grading"==(0,0,0,1) and n#"multiplicity"==30 )
+          assert ( n#"hilbert basis elements"==19 and n#"number extreme rays"==4 and n#"rank"==4 and n#"number support hyperplanes"==4 and n#"graded"==true and n#"degree 1 elements"==18 and n#"grading"==(0,0,0,1) and n#"multiplicity"===30 )
     rmNmzFiles();
      ///,
      }
