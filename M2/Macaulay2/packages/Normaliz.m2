@@ -259,7 +259,6 @@ readNmzData String := nmzSuffix -> (
 ----------------------------------------------------------------------
 
 readNmzInvs = project -> (
-    numInvs := {};
     key := "";
     inv := 0;
 
@@ -269,7 +268,7 @@ readNmzInvs = project -> (
     if debugLevel > 0 then << "--reading " << project << ".inv" << endl;
     s := lines get(project | ".inv");
 
-    hashTable for i from 0 to #s - 1 list (  -- for each line in the file
+    invs := new MutableHashTable from for i from 0 to #s - 1 list (  -- for each line in the file
 	key = "";
 	if match("^integer", s#i) then (
 	    local j;
@@ -297,7 +296,11 @@ readNmzInvs = project -> (
 		    );
 		);
 	    );
-	{key, inv}))
+	{key, inv});
+    if invs#?"multiplicity" and invs#?"multiplicity denom" then (
+        m := invs#"multiplicity" / invs#"multiplicity denom";
+        invs#"multiplicity" = if denominator m == 1 then numerator m else m);
+    new HashTable from invs)
 
 getNumInvs = () -> readNmzInvs checkNmzFile "getNumInvs"
 
@@ -615,6 +618,23 @@ intersectionValRingIdeals(Matrix, Ring) := opts -> (V, R) -> (
 ----------------------------------------------------------------------
 
 beginDocumentation()
+
+TEST ///
+-- The cached and retained invariants report exact multiplicity. Weights 2 and
+-- 3 on the nonnegative orthant give Hilbert series 1/((1-t^2)(1-t^3)) and
+-- multiplicity 1/6.
+nmzFilename = temporaryFileName();
+C = normaliz(id_(ZZ^2), "integral_closure", grading => {2,3});
+invs = getNumInvs();
+assert(C#"inv"#"multiplicity" === 1/6 and invs#"multiplicity" === 1/6);
+assert(invs#"multiplicity denom" === 6);
+file = nmzFilename | ".inv";
+file << "integer multiplicity_denom = 6\ninteger multiplicity_num = 2\n" << close;
+assert((getNumInvs())#"multiplicity" === 1/3);
+file << "integer multiplicity = 7\n" << close;
+assert((getNumInvs())#"multiplicity" === 7);
+rmNmzFiles();
+///
 
 TEST ///
 -- The matrix reader preserves the widths of empty bases and constraint
@@ -1395,7 +1415,7 @@ document {
      Headline => "returns the numerical invariants computed",
      Usage => "getNumInvs()",
      Outputs => {HashTable => "the numerical invariants"},
-     PARA{},"This function returns a hashtable containing the invariants printed to the file with suffix ", TT "inv", ", if the files are kept, i.e., if a filename is specified (see ", TO "Keeping results of the computation by Normaliz", "). The key of an entry is a ", TO String, " describing the invariant, the value is the invariant, namely an ", TO ZZ, " for rank, index, multiplicity, a ", TO Sequence, " for the grading, the Hilbert series and the Hilbert quasi-polynomial and a ", TO Boolean, " for graded and primary (in the case of a Rees algebra).",
+     PARA{},"This function returns a hashtable containing the invariants printed to the file with suffix ", TT "inv", ", if the files are kept, i.e., if a filename is specified (see ", TO "Keeping results of the computation by Normaliz", "). The key of an entry is a ", TO String, " describing the invariant, the value is the invariant, namely an ", TO ZZ, " for rank and index, an integer or rational number for the exact multiplicity, a ", TO Sequence, " for the grading, the Hilbert series and the Hilbert quasi-polynomial and a ", TO Boolean, " for graded and primary (in the case of a Rees algebra).",
      EXAMPLE lines ///
           R=ZZ/37[x,y,t];
           I=ideal(x^3,x^2*y,y^3);
@@ -1415,7 +1435,7 @@ TEST ///
 {0, 0, 0, 1}});
           normaliz(sgr,"integral_closure");
           n=getNumInvs();
-          assert ( n#"hilbert basis elements"==19 and n#"number extreme rays"==4 and n#"rank"==4 and n#"number support hyperplanes"==4 and n#"graded"==true and n#"degree 1 elements"==18 and n#"grading"==(0,0,0,1) and n#"multiplicity"==30 )
+          assert ( n#"hilbert basis elements"==19 and n#"number extreme rays"==4 and n#"rank"==4 and n#"number support hyperplanes"==4 and n#"graded"==true and n#"degree 1 elements"==18 and n#"grading"==(0,0,0,1) and n#"multiplicity"===30 )
     rmNmzFiles();
      ///,
      }
