@@ -194,7 +194,7 @@ changeColumns = (M, f, s) -> (
 -- writes the given data in a normaliz input file
 doWriteNmzData = (program, project, matrices) -> (
     outf := project | ".in" << "";
-    for p in matrices do (
+    try scan(matrices, p -> (
 	sgr := p#0;
 	nmzMode := p#1;
 	outf << numRows sgr << endl;
@@ -208,7 +208,9 @@ doWriteNmzData = (program, project, matrices) -> (
 	    );
 	-- Until version 3.9.4, input type normal_toric_ideal was called lattice_ideal
 	if program#"version" < "3.10" and nmzMode == "normal_toric_ideal" then nmzMode = "lattice_ideal";
-	outf << nmzMode << endl);
+	outf << nmzMode << endl)) except err do (
+        outf << close;
+        error err);
     outf << close)
 
 -- writes the given data in a normaliz input file
@@ -364,13 +366,13 @@ computeNmzCone = (project, s, opts) -> (
 
 runNormaliz List := opts -> s -> (
     retained := nmzFilename != "";
-    destination := if retained then retainedNmzFile() else "";
+    destination := if retained then retainedNmzFile() else temporaryFileName();
     nmzFile = destination;
     -- Stage beside a retained project so moveFile stays on the same filesystem.
     -- mkdir also prevents two writers from publishing under one name simultaneously.
-    dir := if retained then destination | ".nmz-tmp" else temporaryFileName();
+    dir := destination | ".nmz-tmp";
     mkdir dir;
-    project := dir | "/" | if retained then baseFilename destination else "cone";
+    project := dir | "/" | baseFilename destination;
     (result, err) := trap (
         cone := computeNmzCone(project, s, opts);
         if retained then (
@@ -757,6 +759,13 @@ before = set readDirectory scratch;
 (result, err) = trap normaliz(matrix {{1}}, "unknown_mode");
 assert(match("unknown_mode", toString err));
 assert(set readDirectory scratch === before);
+opened = set apply(openFiles(), toString);
+(result, err) = trap normaliz({(matrix {{1}}, "normalization"), (3, "normalization")});
+assert(match("numRows", toString err));
+assert(set apply(openFiles(), toString) === opened and set readDirectory scratch === before);
+assert((normaliz(matrix {{1}}, "normalization"))#"gen" == matrix {{1}});
+rmNmzFiles();
+assert(set readDirectory scratch === before);
 ///
 
 TEST ///
@@ -1123,7 +1132,7 @@ setNmzOption("allf",true);
 R=ZZ/37[x,y,z];
 ehrhartRing {x^0,x^2,y^3,z^5};
 ///,
-PARA{}, "Now all the files created by ", TT "Normaliz", " are saved as ", TT "polytope.suffix", ". Reusing the name replaces the previous project's Normaliz files after a successful computation. The generators of the integral closure are in the file with suffix ", TT "gen", ", when the computation mode produces a Hilbert basis. The support hyperplanes, the defining equations and congruences are printed into the file with suffix ", TT "cst", ". For more suffixes see ", TO "output files written by Normaliz", ".  Use ", TO readNmzData , " to read the files into Macaulay 2 provided they have been written, except for the suffix ", TT "cst", " you should use ", TO readMultipleNmzData," as there are several matrices in this file. Which files are written depends on the input data and on the \"computation mode\" which is determined by the options set, here the option ", TT "allf", " means that all possible data is written. For more options see ", TO setNmzOption, ".",
+PARA{}, "Now all the files created by ", TT "Normaliz", " are saved as ", TT "polytope.suffix", ". During computation the package reserves a scratch directory with suffix ", TT ".nmz-tmp", " beside the project. Reusing the name replaces the previous project's Normaliz files after a successful computation. The generators of the integral closure are in the file with suffix ", TT "gen", ", when the computation mode produces a Hilbert basis. The support hyperplanes, the defining equations and congruences are printed into the file with suffix ", TT "cst", ". For more suffixes see ", TO "output files written by Normaliz", ".  Use ", TO readNmzData , " to read the files into Macaulay 2 provided they have been written, except for the suffix ", TT "cst", " you should use ", TO readMultipleNmzData," as there are several matrices in this file. Which files are written depends on the input data and on the \"computation mode\" which is determined by the options set, here the option ", TT "allf", " means that all possible data is written. For more options see ", TO setNmzOption, ".",
 EXAMPLE lines ///
 extremeRays=readNmzData "ext"
 constraints=readMultipleNmzData "cst"
