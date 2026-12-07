@@ -188,6 +188,14 @@ changeColumns = (M, f, s) -> (
 
 -- writes the given data in a normaliz input file
 doWriteNmzData = (program, project, matrices) -> (
+    if #matrices > 0 and all(matrices, (M, mode) ->
+        member(mode, {"equations", "congruences"}) and numRows M == 0) then (
+        dimensions := unique apply(matrices, (M, mode) ->
+            if mode == "equations" then numColumns M else numColumns M - 1);
+        if #dimensions != 1 or first dimensions < 0 then
+            error "Normaliz: empty constraint matrices must specify a common ambient dimension";
+        -- A congruence modulo one conveys the dimension even when it is zero.
+        matrices = append(matrices, (matrix {toList(first dimensions : 0) | {1}}, "congruences")));
     outf := project | ".in" << "";
     try scan(matrices, p -> (
 	sgr := p#0;
@@ -613,6 +621,29 @@ intersectionValRingIdeals(Matrix, Ring) := opts -> (V, R) -> (
 ----------------------------------------------------------------------
 
 beginDocumentation()
+
+TEST ///
+-- An action matrix with no rows imposes no constraints. The examples exercise
+-- each trivial factor and check that the result keeps the ambient ring,
+-- including the ring with zero variables.
+R = QQ[x,y];
+T = map(ZZ^0, ZZ^2, 0);
+F = map(ZZ^0, ZZ^3, 0);
+scan({torusInvariants(T, R), finiteDiagInvariants(F, R), diagInvariants(T, F, R)}, S -> (
+    assert(ring S === R and set gens S === set {x,y});
+    assert(set entries S.cache#"cone"#"gen" == set entries id_(ZZ^2))));
+assert(set gens diagInvariants(T, matrix {{1,0,2}}, R) === set {x^2,y});
+assert(gens diagInvariants(matrix {{1,-1}}, F, R) === {x*y});
+S = diagInvariants(T, F, R, grading => {2,3}, allComputations => true);
+assert(S.cache#"cone"#"inv"#"grading" == (2,3));
+assert(set entries S.cache#"cone"#"sup" == set entries id_(ZZ^2));
+setNmzOption("supp", true);
+assert(torusInvariants(T, R) === null);
+setNmzOption("supp", false);
+K = QQ[];
+A = diagInvariants(map(ZZ^0, ZZ^0, 0), map(ZZ^0, ZZ^1, 0), K);
+assert(ring A === K and gens A === {} and A.cache#"cone"#"gen" == map(ZZ^0, ZZ^0, 0));
+///
 
 TEST ///
 -- The matrix reader preserves the widths of empty bases and constraint
@@ -2126,7 +2157,7 @@ document {
 },
      Outputs => {
                  MonomialSubalgebra => {"the ring of invariants"}},
-     PARA{}, "This function computes the ring of invariants of a diagonalizable group ", TEX "D = T\\times G", " where T is a torus and G is a finite abelian group, both acting diagonally on the polynomial ring ", TEX "K[X_1,\\ldots,X_n]",". The group actions are specified by the input matrices M and N. The first matrix specifies the torus action, the second the action of the finite group. See ", TO torusInvariants, " or ", TO finiteDiagInvariants, " for more detail. The output is the monomial subalgebra of invariants.",
+     PARA{}, "This function computes the ring of invariants of a diagonalizable group ", TEX "D = T\\times G", " where T is a torus and G is a finite abelian group, both acting diagonally on the polynomial ring ", TEX "K[X_1,\\ldots,X_n]",". A factor with no rows in its action matrix acts trivially. If both matrices have no rows, the invariant ring is the ambient polynomial ring. The group actions are specified by the input matrices M and N. The first matrix specifies the torus action, the second the action of the finite group. See ", TO torusInvariants, " or ", TO finiteDiagInvariants, " for more detail. The output is the monomial subalgebra of invariants.",
 PARA{},"This method can be used with the options ", TO allComputations, " and ", TO grading , ".",
      EXAMPLE lines ///
           R=QQ[x,y,z,w];
