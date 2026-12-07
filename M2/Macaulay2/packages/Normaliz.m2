@@ -61,24 +61,19 @@ MonomialSubalgebra.synonym = "monomial subalgebra"
 MonomialSubalgebra#AfterPrint = S -> (class S, " of ", ring S)
 MonomialSubalgebra#Print = S -> (coefficientRing ring S, "[", demark_", " apply(gens S, toString), "]")
 
-createMonomialSubalgebra = method()
-createMonomialSubalgebra List := L -> (
-    if not uniform L then error "createMonomialSubalgebra: monomials must be elements of the same ring"
-    else if #L == 0  then error "createMonomialSubalgebra: empty MonomialSubalgebra has no default coefficient ring";
-    new MonomialSubalgebra from {
-	symbol ring       => ring L#0,
-	symbol generators => L,
-	symbol cache      => new CacheTable
-	})
-
-createEmptyMonomialSubalgebra = method()
-createEmptyMonomialSubalgebra Ring := K -> new MonomialSubalgebra from {
-    symbol ring       => K,
-    symbol generators => {},
+monomialSubalgebra = (L, R) -> new MonomialSubalgebra from {
+    symbol ring       => R,
+    symbol generators => L,
     symbol cache      => new CacheTable
     }
 
-vars MonomialSubalgebra := R -> matrix {R.generators}
+createMonomialSubalgebra = method()
+createMonomialSubalgebra List := L -> (
+    if not uniform L then error "createMonomialSubalgebra: monomials must be elements of the same ring"
+    else if #L == 0 then error "createMonomialSubalgebra: empty MonomialSubalgebra has no default coefficient ring";
+    monomialSubalgebra(L, ring L#0))
+
+vars MonomialSubalgebra := R -> matrix(ring R, {R.generators})
 numgens MonomialSubalgebra := R -> #R.generators
 gens MonomialSubalgebra := opts -> R -> R.generators
 ring MonomialSubalgebra := R -> R.ring
@@ -218,6 +213,8 @@ writeNmzData = method()
 writeNmzData(Matrix, String) := (sgr, nmzMode) -> writeNmzData {(sgr, nmzMode)}
 writeNmzData List := matrices -> doWriteNmzData(getNmzProgram(), checkNmzFile "writeNmzData", matrices)
 
+nmzIntegerRow = s -> apply(select("-?[0-9]+", s), value)
+
 -- Read the matrices in one output file, including the constraint blocks in .cst.
 readNmzMatrices = (project, nmzSuffix) -> (
     if not fileExists(project | "." | nmzSuffix)
@@ -227,22 +224,20 @@ readNmzMatrices = (project, nmzSuffix) -> (
 
     s := lines get(project | "." | nmzSuffix);
 
-    L := {};
     i := 0;
-    j := 0;
-    while i < #s do (
-        while j < #s and match("[0-9-]+", s#j) do j = j + 1;
-        nmzGen := if i == j then {{}} else apply(
-	    take(s, {i, j - 1}), t -> value \ select("[0-9-]+", t));
-        -- versions between 3.4.0 and 3.5.1 did not print row/column data
-        -- we remove it if present
-        if #nmzGen > 2
-	and nmzGen#0#0 == #nmzGen - 2 -- number of rows
-	and nmzGen#1#0 == #nmzGen#2   -- number of columns
-        then nmzGen = drop(nmzGen, 2);
-        L = append(L, matrix nmzGen);
-        i = j = j + 1);
-    L)
+    while i < #s list (
+        rows := while i < #s and match("^[[:space:]0-9-]*$", s#i) list (
+            row := nmzIntegerRow s#i;
+            i = i + 1;
+            row);
+        i = i + 1; -- skip the section label, if present
+        -- Some older versions omit the two one-integer dimension lines.
+        if #rows >= 2 and #rows#0 == 1 and #rows#1 == 1 and rows#0#0 == #rows - 2 then (
+            width := rows#1#0;
+            data := drop(rows, 2);
+            if width >= 0 and all(data, row -> #row == width) then
+                continue map(ZZ^(#data), ZZ^width, data));
+        matrix(ZZ, rows)))
 
 readMultipleNmzData = method()
 readMultipleNmzData String := suffix -> readNmzMatrices(checkNmzFile "readMultipleNmzData", suffix)
@@ -433,14 +428,19 @@ intmat2mons(Matrix, Ring, ZZ, ZZ) := (expoVecs, r, d, c) -> (
 
 hasNmzGenerators = cone -> cone =!= null and cone#?"gen"
 
+subalgebraFromCone = (C, R) -> (
+    if hasNmzGenerators C then (
+        S := monomialSubalgebra(intmat2mons(C#"gen", R), R);
+        S.cache#"cone" = C;
+        S))
+
+-- Use the unit to present the coefficient algebra to Normaliz.
+toricRingGenerators = S -> if numgens S == 0 then {1_(ring S)} else gens S
+
 runIntclToricRing = method(Options => options normaliz)
 runIntclToricRing(Ideal, String) := opts -> (I, nmzMode) -> (
     expoVecs := mons2intmat I;
-    result := runNormaliz(expoVecs, nmzMode, opts);
-    if hasNmzGenerators result then (
-	S := createMonomialSubalgebra  intmat2mons(result#"gen", ring I);
-	S.cache#"cone" = result;
-	S))
+    subalgebraFromCone(runNormaliz(expoVecs, nmzMode, opts), ring I))
 
 intclToricRing = method(Options => options normaliz)
 intclToricRing List := opts -> L -> (
@@ -448,7 +448,7 @@ intclToricRing List := opts -> L -> (
     if #L == 0       then error "intclToricRing: expected non-empty list";
     runIntclToricRing(ideal L, "integral_closure", opts))
 
-intclToricRing MonomialSubalgebra := opts -> S -> intclToricRing(gens S, opts)
+intclToricRing MonomialSubalgebra := opts -> S -> intclToricRing(toricRingGenerators S, opts)
 
 normalToricRing=method(Options => options normaliz)
 normalToricRing List := opts -> L -> (
@@ -456,7 +456,7 @@ normalToricRing List := opts -> L -> (
   if #L == 0       then error "normalToricRing: expected non-empty list";
   runIntclToricRing(ideal L, "normalization", opts))
 
-normalToricRing MonomialSubalgebra := opts -> S -> normalToricRing(gens S, opts)
+normalToricRing MonomialSubalgebra := opts -> S -> normalToricRing(toricRingGenerators S, opts)
 
 -- input binomial ideal
 normalToricRing(Ideal, Thing) := opts -> (I, t) -> (
@@ -561,39 +561,20 @@ torusInvariants = method(Options => options normaliz)
 torusInvariants(Matrix, Ring) := opts -> (T, R) -> (
     if numgens R != numColumns T then error "torusInvariants: wrong number of columns in matrix";
 
-    M := runNormaliz(T, "equations", opts);
-    if not hasNmzGenerators M then return;
-
-    rt := createMonomialSubalgebra intmat2mons(M#"gen", R);
-    rt.cache#"cone" = M;
-    rt)
+    subalgebraFromCone(runNormaliz(T, "equations", opts), R))
 
 finiteDiagInvariants = method(Options => options normaliz);
 finiteDiagInvariants(Matrix, Ring) := opts -> (M, R) -> (
     if numgens R != numColumns M - 1 then error "finiteDiagInvariants: wrong number of columns in matrix";
 
-    C := normaliz(M, "congruences", opts);
-    if not hasNmzGenerators C then return;
-    rt := C#"gen";
-    if rt === null then return createEmptyMonomialSubalgebra R;
-
-    S := createMonomialSubalgebra intmat2mons(rt, R);
-    S.cache#"cone" = C;
-    S)
+    subalgebraFromCone(normaliz(M, "congruences", opts), R))
 
 diagInvariants = method(Options => options normaliz);
 diagInvariants(Matrix, Matrix, Ring) := opts -> (T, F, R) -> (
     if numgens R != numColumns T or numgens R != numColumns F - 1
     then error "diagInvariants: wrong number of columns in matrix";
 
-    C := normaliz({(T, "equations"), (F, "congruences")}, opts);
-    if not hasNmzGenerators C then return;
-    rt := C#"gen";
-    if rt === null then return createEmptyMonomialSubalgebra R;
-
-    S := createMonomialSubalgebra intmat2mons(rt, R);
-    S.cache#"cone" = C;
-    S)
+    subalgebraFromCone(normaliz({(T, "equations"), (F, "congruences")}, opts), R))
 
 intersectionValRings = method(Options => options normaliz)
 intersectionValRings(Matrix, Ring) := opts -> (V, R) -> (
@@ -602,13 +583,7 @@ intersectionValRings(Matrix, Ring) := opts -> (V, R) -> (
     I := id_(ZZ^(numColumns V)); -- identity matrix
     V1 := I || V;
 
-    M := runNormaliz(V1, "inequalities", opts);
-    if not hasNmzGenerators M then return;
-
-    vr := createMonomialSubalgebra intmat2mons(M#"gen", R);
-    vr.cache#"cone" = M;
-    vr)
-
+    subalgebraFromCone(runNormaliz(V1, "inequalities", opts), R))
 
 intersectionValRingIdeals = method(Options => options normaliz)
 intersectionValRingIdeals(Matrix, Ring) := opts -> (V, R) -> (
@@ -629,8 +604,8 @@ intersectionValRingIdeals(Matrix, Ring) := opts -> (V, R) -> (
     if not hasNmzGenerators nmzCone then return;
     M:=nmzCone#"gen";
 
-    R1 := createMonomialSubalgebra intmat2mons(M, R, 0, numColumns M - 1);
-    R1.cache#"cone" = nmzCone; -- ????? TODO
+    R1 := monomialSubalgebra(intmat2mons(M, R, 0, numColumns M - 1), R);
+    R1.cache#"cone" = nmzCone;
     R2 := intmat2mons(M, R, 1, numColumns M - 1);
 
     new HashTable from {"subalgebra" => R1, "module generators" => R2})
@@ -638,6 +613,51 @@ intersectionValRingIdeals(Matrix, Ring) := opts -> (V, R) -> (
 ----------------------------------------------------------------------
 
 beginDocumentation()
+
+TEST ///
+-- The matrix reader preserves the widths of empty bases and constraint
+-- blocks. Positive weights force the cone to consist of the origin, so the
+-- computed algebras contain only scalars and retain the ambient ring.
+nmzFilename = temporaryFileName();
+R = QQ[x,y];
+zeroBasis = map(ZZ^0, ZZ^2, 0);
+zeroCongruences = map(ZZ^0, ZZ^3, 0);
+C = normaliz(matrix {{1,1}}, "equations", allComputations => true);
+assert(C#"gen" == zeroBasis and readNmzData "gen" == zeroBasis);
+constraints = readMultipleNmzData "cst";
+assert(constraints#0 == zeroBasis and set entries constraints#1 == set entries id_(ZZ^2));
+assert(constraints#2 == zeroCongruences);
+C = normaliz(id_(ZZ^2), "integral_closure", allComputations => true);
+assert(set entries C#"sup" == set entries id_(ZZ^2));
+assert(C#"equ" == zeroBasis and C#"cgr" == zeroCongruences);
+-- Headerless rows can start with numbers that resemble dimensions.
+(nmzFilename | ".gen") << "1 0\n2 1\n3 4\n" << close;
+assert(readNmzData "gen" == matrix {{1,0},{2,1},{3,4}});
+rmNmzFiles();
+A = torusInvariants(matrix {{1,1}}, R);
+scan({A, diagInvariants(matrix {{1,1}}, matrix {{1,1,2}}, R),
+        intersectionValRings(matrix {{-1,-1}}, R),
+        normalToricRing {1_R}, intclToricRing {1_R},
+        normalToricRing A, intclToricRing A}, S -> (
+    assert(ring S === R and gens S === {} and numgens S == 0);
+    assert(vars S === map(R^1, R^0, 0));
+    assert(S.cache#"cone"#"gen" == zeroBasis)));
+///
+
+TEST ///
+-- Valuation-ideal intersections retain the coefficient algebra when the
+-- degree-zero slice is empty. For v(x) = -1, the bound -2 admits 1, x, and
+-- x^2. The bound 1 admits no monomials.
+R = QQ[x];
+H = intersectionValRingIdeals(matrix {{-1,-2}}, R);
+S = H#"subalgebra";
+assert(ring S === R and gens S === {} and vars S === map(R^1, R^0, 0));
+assert(set H#"module generators" === set {1_R, x, x^2});
+assert(set entries S.cache#"cone"#"gen" == set {{0,1},{1,1},{2,1}});
+H = intersectionValRingIdeals(matrix {{-1,1}}, R);
+assert(H#"module generators" === {} and gens H#"subalgebra" === {});
+assert(H#"subalgebra".cache#"cone"#"gen" == map(ZZ^0, ZZ^2, 0));
+///
 
 TEST ///
 -- An enabled thread limit tracks changes to its value, and invalid limits are
@@ -984,7 +1004,7 @@ document {
     Key => MonomialSubalgebra,
     Headline => "class of monomial subalgebras",
 PARA{},
-"A monomial subalgebra is a subalgebra of a polynomial ring generated by monomials. In other words, it is a monoid algebra. A new monomial subalgebra can be created using ", TO createMonomialSubalgebra, ".",
+"A monomial subalgebra is a subalgebra of a polynomial ring generated by monomials. In other words, it is a monoid algebra. An empty list of generators in a computed subalgebra represents the coefficient ring inside the ambient polynomial ring. A new monomial subalgebra can be created using ", TO createMonomialSubalgebra, ".",
 EXAMPLE lines ///
 R=ZZ/37[x,y,z];
 S=createMonomialSubalgebra {x^2*y, x*z, z^3}
