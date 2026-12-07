@@ -93,33 +93,28 @@ nmzNumberThreads=1;
 nmzFile="";        -- Internal name of the data files
 nmzVersion="";     -- normaliz
 nmzMinExecVersion="2.11"; -- minimal normaliz version
-nmzGen=true;      -- indicates whether ".gen" is generated
 
 normalizProgram = findProgram("normaliz", "normaliz --help",
     Verbose => debugLevel > 0, MinimumVersion => (nmzMinExecVersion,
 	"normaliz --version | head -1 | cut -d' ' -f 2 | tr -d '\n'"))
 
 -- FIXME: not thread-safe
--- component 1 is name of option
--- 2 is default value
--- 3 is command line option to be passed to Normaliz
--- 4 indicates whether file "gen" is generated
--- value 2 of 4 indicates "no influence"
+-- Each option has a name, an enabled flag and a command line switch.
 nmzOptions = new MutableList from {
-    new MutableList from {"supp",       false, "-s",  false},
-    new MutableList from {"triang",     false, "-tT", false},
-    new MutableList from {"volume",     false, "-v", false},
-    new MutableList from {"hvect",      false, "-p", false},
-    new MutableList from {"height1",    false, "-1", false},
-    new MutableList from {"normal",     false, "-n", true},
-    new MutableList from {"normal_l",   false, "-N", true},
-    new MutableList from {"hilb",       false, "-h", true},
-    new MutableList from {"dual",       false, "-d", true},
-    new MutableList from {"control",    false, "-c", 2},
-    new MutableList from {"allf",       false, "-a", 2},
-    new MutableList from {"errorcheck", false, "-e", 2},
-    new MutableList from {"bigint",     false, "-B", 2},
-    new MutableList from {"threads",    false, "-x", 2}
+    new MutableList from {"supp",       false, "-s"},
+    new MutableList from {"triang",     false, "-tT"},
+    new MutableList from {"volume",     false, "-v"},
+    new MutableList from {"hvect",      false, "-p"},
+    new MutableList from {"height1",    false, "-1"},
+    new MutableList from {"normal",     false, "-n"},
+    new MutableList from {"normal_l",   false, "-N"},
+    new MutableList from {"hilb",       false, "-h"},
+    new MutableList from {"dual",       false, "-d"},
+    new MutableList from {"control",    false, "-c"},
+    new MutableList from {"allf",       false, "-a"},
+    new MutableList from {"errorcheck", false, "-e"},
+    new MutableList from {"bigint",     false, "-B"},
+    new MutableList from {"threads",    false, "-x"}
     }
 
 ----------------------------------------------------------------------
@@ -145,8 +140,8 @@ getNmzExec = () -> (
     else "normaliz")
 
 -- Only retire Normaliz files. Other files with the same basename belong to the user.
-nmzMatrixSuffixes = {"gen", "egn", "esp", "tri", "typ", "ht1", "ext", "tgn"}
-nmzFileSuffixes = nmzMatrixSuffixes | {"in", "out", "inv", "sup", "cst", "lat", "mod", "msp", "dec", "ogn"}
+nmzMatrixSuffixes = {"gen", "egn", "esp", "tri", "typ", "ht1", "ext", "tgn", "lat", "mod", "msp", "ogn"}
+nmzFileSuffixes = nmzMatrixSuffixes | {"in", "out", "inv", "sup", "cst", "dec"}
 
 removeNmzProject = project -> scan(nmzFileSuffixes, suffix -> (
     file := project | "." | suffix;
@@ -328,9 +323,7 @@ setNmzOption(String, Boolean) := (s, onoff) -> (
 
 collectNmzOptions = () -> (
     opts := " -f ";
-    for i from 0 to #nmzOptions - 1 do if nmzOptions#i#1 then (
-	opts = opts | nmzOptions#i#2 | " ";
-	if nmzOptions#i#3 =!= 2 then nmzGen = nmzOptions#i#3);
+    for option in toList nmzOptions do if option#1 then opts = opts | option#2 | " ";
     opts)
 
 showNmzOptions = () -> ( << "The following options are set:" << endl; << collectNmzOptions() )
@@ -352,23 +345,19 @@ computeNmzCone = (project, s, opts) -> (
     runProgram(normalizProgram, getNmzExec(), collectNmzOptions() | argument,
         Verbose => debugLevel > 0);
 
-    -- return nothing if .gen is not generated
-    if not nmzGen then return;
-
     if not opts.allComputations then (
-	nmzData := first readNmzMatrices(project, "gen");
-	return new RationalCone from { "gen" => nmzData, "inv" => readNmzInvs project });
+        if not fileExists(project | ".gen") then return;
+        return new RationalCone from {
+            "gen" => first readNmzMatrices(project, "gen"),
+            "inv" => readNmzInvs project});
 
-    -- read all files written
-    files := { "inv" => readNmzInvs project };
-    for suffix in nmzMatrixSuffixes do if fileExists(project | "." | suffix) then
-        files = append(files, suffix => first readNmzMatrices(project, suffix));
-
-    L := readNmzMatrices(project, "cst");
-    files = append(files, "sup" => L#0);
-    files = append(files, "equ" => L#1);
-    files = append(files, "cgr" => L#2);
-
+    files := for suffix in nmzMatrixSuffixes list (
+        if not fileExists(project | "." | suffix) then continue;
+        suffix => first readNmzMatrices(project, suffix));
+    if fileExists(project | ".inv") then files = append(files, "inv" => readNmzInvs project);
+    if fileExists(project | ".cst") then (
+        constraints := readNmzMatrices(project, "cst");
+        files = join(files, {"sup" => constraints#0, "equ" => constraints#1, "cgr" => constraints#2}));
     new RationalCone from files)
 
 runNormaliz List := opts -> s -> (
@@ -438,11 +427,13 @@ intmat2mons(Matrix, Ring, ZZ, ZZ) := (expoVecs, r, d, c) -> (
 -- integral closure of rings and ideals
 ----------------------------------------------------------------------
 
+hasNmzGenerators = cone -> cone =!= null and cone#?"gen"
+
 runIntclToricRing = method(Options => options normaliz)
 runIntclToricRing(Ideal, String) := opts -> (I, nmzMode) -> (
     expoVecs := mons2intmat I;
     result := runNormaliz(expoVecs, nmzMode, opts);
-    if result =!= null then (
+    if hasNmzGenerators result then (
 	S := createMonomialSubalgebra  intmat2mons(result#"gen", ring I);
 	S.cache#"cone" = result;
 	S))
@@ -482,6 +473,7 @@ normalToricRing(Ideal, Thing) := opts -> (I, t) -> (
 	    else error "normalToricRing: ideal is not generated by binomials.");
 	);
     nmzCone := normaliz(matrix M, "normal_toric_ideal", opts);
+    if not hasNmzGenerators nmzCone then return;
     nmzData := nmzCone#"gen";
     r := rank nmzData;
     n := numgens R;
@@ -517,7 +509,7 @@ runIntclMonIdeal(Ideal, String, RingElement) := opts -> (I, nmzMode, t) -> (
     expoVecs := mons2intmat(I, c);
     result := runNormaliz(expoVecs, nmzMode, opts);
 
-    if not nmzGen then return;
+    if not hasNmzGenerators result then return;
 
     nmzData := changeColumns(result#"gen", c, -1);
 
@@ -528,14 +520,14 @@ runIntclMonIdeal(Ideal, String, RingElement) := opts -> (I, nmzMode, t) -> (
 
 intclMonIdeal=method(Options => options normaliz)
 intclMonIdeal Ideal := opts -> I -> (
-    (intcl, alg) := runIntclMonIdeal(I, "rees_algebra", opts);
-    (ideal gens intcl, alg))
+    result := runIntclMonIdeal(I, "rees_algebra", opts);
+    if result =!= null then (ideal gens result#0, result#1))
 
 -- if there is a free variable in the ring, it can be given as second argument
 intclMonIdeal(Ideal, RingElement) := opts -> (I, t) -> (
     if not member(t, gens ring I) then error "intclMonIdeal: second argument must be a variable of the ring of the ideal.";
-    (intcl, alg) := runIntclMonIdeal(I, "rees_algebra", t, opts);
-    (ideal gens intcl, alg))
+    result := runIntclMonIdeal(I, "rees_algebra", t, opts);
+    if result =!= null then (ideal gens result#0, result#1))
 
 ----------------------------------------------------------------------
 -- Ehrhart ring
@@ -566,7 +558,7 @@ torusInvariants(Matrix, Ring) := opts -> (T, R) -> (
     if numgens R != numColumns T then error "torusInvariants: wrong number of columns in matrix";
 
     M := runNormaliz(T, "equations", opts);
-    if not nmzGen then return; -- M = null
+    if not hasNmzGenerators M then return;
 
     rt := createMonomialSubalgebra intmat2mons(M#"gen", R);
     rt.cache#"cone" = M;
@@ -577,6 +569,7 @@ finiteDiagInvariants(Matrix, Ring) := opts -> (M, R) -> (
     if numgens R != numColumns M - 1 then error "finiteDiagInvariants: wrong number of columns in matrix";
 
     C := normaliz(M, "congruences", opts);
+    if not hasNmzGenerators C then return;
     rt := C#"gen";
     if rt === null then return createEmptyMonomialSubalgebra R;
 
@@ -590,6 +583,7 @@ diagInvariants(Matrix, Matrix, Ring) := opts -> (T, F, R) -> (
     then error "diagInvariants: wrong number of columns in matrix";
 
     C := normaliz({(T, "equations"), (F, "congruences")}, opts);
+    if not hasNmzGenerators C then return;
     rt := C#"gen";
     if rt === null then return createEmptyMonomialSubalgebra R;
 
@@ -605,7 +599,7 @@ intersectionValRings(Matrix, Ring) := opts -> (V, R) -> (
     V1 := I || V;
 
     M := runNormaliz(V1, "inequalities", opts);
-    if not nmzGen then return; -- M = null
+    if not hasNmzGenerators M then return;
 
     vr := createMonomialSubalgebra intmat2mons(M#"gen", R);
     vr.cache#"cone" = M;
@@ -628,7 +622,7 @@ intersectionValRingIdeals(Matrix, Ring) := opts -> (V, R) -> (
     V1=matrix V1;
 
     nmzCone:=runNormaliz(V1, "inequalities", opts);
-    if(not nmzGen) then return; -- nmzCone=null
+    if not hasNmzGenerators nmzCone then return;
     M:=nmzCone#"gen";
 
     R1 := createMonomialSubalgebra intmat2mons(M, R, 0, numColumns M - 1);
@@ -640,6 +634,31 @@ intersectionValRingIdeals(Matrix, Ring) := opts -> (V, R) -> (
 ----------------------------------------------------------------------
 
 beginDocumentation()
+
+TEST ///
+-- Support-only computation returns constraints without a generator basis.
+-- Clearing the option restores the default result. A cone containing a line
+-- exercises the extra lattice and lineality output selected by allf.
+M = id_(ZZ^2);
+setNmzOption("supp", true);
+showNmzOptions();
+assert(normaliz(M, "normalization") === null);
+C = normaliz({(M, "normalization")}, allComputations => true);
+assert(not C#?"gen" and set entries C#"sup" == set entries M);
+assert(C#"inv"#"number support hyperplanes" == 2);
+R = QQ[x,y];
+assert(finiteDiagInvariants(matrix {{1,1,2}}, R) === null);
+assert(diagInvariants(matrix {{1,-1}}, matrix {{1,1,2}}, R, allComputations => true) === null);
+assert(intclMonIdeal(ideal(x^2), y, allComputations => true) === null);
+setNmzOption("supp", false);
+C = normaliz(M, "normalization");
+assert(set keys C === set {"gen", "inv"} and set entries C#"gen" == set entries M);
+assert(set gens intclToricRing {x,y} == set {x,y});
+setNmzOption("allf", true);
+C = normaliz(matrix {{1,0},{-1,0},{0,1}}, "integral_closure", allComputations => true);
+assert(C#"lat" == id_(ZZ^2) and C#"msp" == matrix {{1,0}});
+setNmzOption("allf", false);
+///
 
 TEST ///
 -- Reusing a retained project retires stale output and preserves unrelated
@@ -996,7 +1015,7 @@ rc=normaliz(eq,"equations");
 rc#"gen"
 rc#"inv"
 ///,
-PARA{}, "To obtain all the information written by ", TT "Normaliz", " set the option ", TO allComputations, " to true. Then the method returns an object of type RationalCone whose keys are the suffixes of all the output files written, with value the content of the corresponding output file (also to be read line by line).",
+PARA{}, "Set ", TO allComputations, " to true to include the available matrix outputs and constraints. The option page lists the supported keys.",
 EXAMPLE lines ///
 arc=normaliz(allComputations=>true,eq,"equations");
 arc#"gen"
@@ -1035,7 +1054,7 @@ setNmzOption("allf",true);
 R=ZZ/37[x,y,z];
 ehrhartRing {x^0,x^2,y^3,z^5};
 ///,
-PARA{}, "Now all the files created by ", TT "Normaliz", " are saved as ", TT "polytope.suffix", ". Reusing the name replaces the previous project's Normaliz files after a successful computation. The generators of the integral closure are in the file with suffix ", TT "gen", ", and the functions of the package return always the content of this file. The support hyperplanes, the defining equations and congruences are printed into the file with suffix ", TT "cst", ". For more suffixes see ", TO "output files written by Normaliz", ".  Use ", TO readNmzData , " to read the files into Macaulay 2 provided they have been written, except for the suffix ", TT "cst", " you should use ", TO readMultipleNmzData," as there are several matrices in this file. Which files are written depends on the input data and on the \"computation mode\" which is determined by the options set, here the option ", TT "allf", " means that all possible data is written. For more options see ", TO setNmzOption, ".",
+PARA{}, "Now all the files created by ", TT "Normaliz", " are saved as ", TT "polytope.suffix", ". Reusing the name replaces the previous project's Normaliz files after a successful computation. The generators of the integral closure are in the file with suffix ", TT "gen", ", when the computation mode produces a Hilbert basis. The support hyperplanes, the defining equations and congruences are printed into the file with suffix ", TT "cst", ". For more suffixes see ", TO "output files written by Normaliz", ".  Use ", TO readNmzData , " to read the files into Macaulay 2 provided they have been written, except for the suffix ", TT "cst", " you should use ", TO readMultipleNmzData," as there are several matrices in this file. Which files are written depends on the input data and on the \"computation mode\" which is determined by the options set, here the option ", TT "allf", " means that all possible data is written. For more options see ", TO setNmzOption, ".",
 EXAMPLE lines ///
 extremeRays=readNmzData "ext"
 constraints=readMultipleNmzData "cst"
@@ -1277,7 +1296,7 @@ setNmzOption("allf",true);
 eq=matrix {{1, 1, 1, -1, -1, -1,  0,  0,  0}, {1, 1, 1,  0,  0,  0, -1, -1, -1}, {0, 1, 1, -1,  0,  0, -1,  0,  0}, {1, 0, 1,  0, -1,  0,  0, -1,  0}, {1, 1, 0,  0,  0, -1,  0,  0, -1}, {0, 1, 1,  0, -1,  0,  0,  0, -1}, {1, 1, 0,  0, -1,  0, -1,  0,  0}};
 rc=normaliz(eq,"equations")
 ///,
-PARA{}, "To obtain all the information written by ", TT "Normaliz", " set the option ", TO allComputations, " to true (to decide which information shall be written by ", TT "Normaliz", " use the options for ", TT "Normaliz", ", see ", TO setNmzOption, "). Then the method returns an object of type RationalCone whose keys are the suffixes of all the output files written, with value the content of the corresponding output file, which is an matrix whose rows contain the data computed, except for the suffix ", TT "inv", ", for which the type is a ", TO HashTable," (see also ", TO getNumInvs,").",
+PARA{}, "Set ", TO allComputations, " to true to include the available matrix outputs and constraints. The option page lists the supported keys.",
 EXAMPLE lines ///
 arc=normaliz(allComputations=>true,eq,"equations");
 arc#"gen"
@@ -1321,7 +1340,7 @@ eq=matrix {{1, 1, 1, -1, -1, -1,  0,  0,  0}, {1, 1, 1,  0,  0,  0, -1, -1, -1},
 rc=normaliz(eq,"equations");
 rc#"gen"
 ///,
-PARA{}, "To obtain all the information written by ", TT "Normaliz", " set the option ", TO allComputations, " to true (to decide which information shall be written by ", TT "Normaliz", " use the options for ", TT "Normaliz", ", see ", TO setNmzOption, "). Then the method returns an object of type RationalCone whose keys are the suffixes of all the output files written, with value the content of the corresponding output file, which is an matrix whose rows contain the data computed, except for the suffix ", TT "inv", ", for which the type is a ", TO HashTable," (see also ", TO getNumInvs,"). It can also be used with the option ", TO grading ,".",
+PARA{}, "Set ", TO allComputations, " to true to include the available matrix outputs and constraints. The option page lists the supported keys.",
 EXAMPLE lines ///
 arc=normaliz(allComputations=>true,eq,"equations");
 arc#"gen"
@@ -1371,7 +1390,7 @@ cg=matrix {{1,0,0,0,0,0,0,0,0,2},{0,0,1,0,0,0,0,0,0,2},{0,0,0,0,0,0,1,0,0,2},{0,
 rc=normaliz({(hy,"inequalities"),(eq,"equations"),(cg,"congruences")});
 rc#"gen"
 ///,
-PARA{}, "To obtain all the information written by ", TT "Normaliz", " set the option ", TO allComputations, " to true (to decide which information shall be written by ", TT "Normaliz", " use the options for ", TT "Normaliz", ", see ", TO setNmzOption, "). Then the method returns an object of type RationalCone whose keys are the suffixes of all the output files written, with value the content of the corresponding output file, which is an matrix whose rows contain the data computed, except for the suffix ", TT "inv", ", for which the type is a ", TO HashTable," (see also ", TO getNumInvs,"). It can also be used with the option ", TO grading ,".",
+PARA{}, "Set ", TO allComputations, " to true to include the available matrix outputs and constraints. The option page lists the supported keys.",
 EXAMPLE lines ///
 setNmzOption("allf",true);
 arc=normaliz(allComputations=>true,{(hy,"inequalities"),(eq,"equations"),(cg,"congruences")});
@@ -1386,7 +1405,9 @@ SeeAlso => {RationalCone, readNmzData,"Keeping results of the computation by Nor
 
 document {
      Key => allComputations,
-PARA{}, "allComputations is an option for ", TO normaliz, ", ", TO intclToricRing, ", ", TO normalToricRing, ", ", TO intclMonIdeal, ", ",TO torusInvariants, ", ",TO finiteDiagInvariants, ", ",TO diagInvariants, ", ",TO intersectionValRings, ", ",TO intersectionValRingIdeals, ". Its default value is false. If it is set to true, the cone in the cache table of the monomial subalgebra returned contains not only the generators, but all the data that have been computed by ", TT "Normaliz", " (what this includes depends on the type and the options set, see ", TO "output files written by Normaliz",").",
+PARA{}, "By default ", TO normaliz, " returns the generators and numerical invariants, or ", TT "null", " if the computation produces no generator file. With this option enabled it returns a ", TO RationalCone, " containing the available results even in support-only mode. Methods that construct rings or ideals need generators and return ", TT "null", " when the selected mode produces none. Otherwise the returned subalgebra caches the cone under the key ", TT "cone", ".",
+PARA{}, "The matrix keys are ", TT "gen, egn, esp, tri, typ, ht1, ext, tgn, lat, mod, msp, ogn", ". Each contains the first matrix in the corresponding file, when present. In particular, ", TT "lat", " gives a lattice basis and ", TT "msp", " gives a basis of the maximal subspace. The first three constraint blocks in ", TT ".cst", " supply the keys ", TT "sup, equ, cgr", ". Numerical invariants from ", TT ".inv", " appear under ", TT "inv", ".",
+PARA{}, "The computation mode and ", TO setNmzOption, " determine which files Normaliz writes. Set ", TO "nmzFilename", " to keep the report and other output files for separate inspection.",
 EXAMPLE lines ///
           R=ZZ/37[x,y,t];
           L={x^3, x^2*y, y^3, x*y^2};
@@ -1554,7 +1575,7 @@ document {
      Usage => "normalToricRing L",
      Inputs => {List => "the generators of the toric ring"},
      Outputs => {MonomialSubalgebra => "the normalization of the toric ring"},
-    PARA{},"The toric ring S is the monomial subalgebra of the basering generated by the monomials in the list L. The function computes the normalization T of S, which is the integral closure in its field of fractions. If the option ", TO allComputations, " is set to true, all data that has been computed by ", TT "Normaliz", " is stored in a ", TO RationalCone, " in the CacheTable of the monomial subalgebra returned.",
+    PARA{},"The toric ring S is the monomial subalgebra of the basering generated by the monomials in the list L. The function computes the normalization T of S, which is the integral closure in its field of fractions. If the option ", TO allComputations, " is set to true, the available outputs listed on the option page are stored in a ", TO RationalCone, " in the CacheTable of the monomial subalgebra returned.",
      EXAMPLE lines ///
           R=ZZ/37[x,y,t];
           L={x^3, x^2*y, y^3, x*y^2};
@@ -1583,7 +1604,7 @@ document {
      Usage => "normalToricRing S",
      Inputs => {MonomialSubalgebra => "the toric ring"},
      Outputs => {MonomialSubalgebra => "the normalization of the toric ring"},
-    PARA{},"The toric ring S is the monomial subalgebra given. The function computes the normalization T of S, which is the integral closure in its field of fractions. If the option ", TO allComputations, " is set to true, all data that has been computed by ", TT "Normaliz", " is stored in a ", TO RationalCone, " in the CacheTable of the monomial subalgebra returned.",
+    PARA{},"The toric ring S is the monomial subalgebra given. The function computes the normalization T of S, which is the integral closure in its field of fractions. If the option ", TO allComputations, " is set to true, the available outputs listed on the option page are stored in a ", TO RationalCone, " in the CacheTable of the monomial subalgebra returned.",
      EXAMPLE lines ///
           R=ZZ/37[x,y,t];
           S=createMonomialSubalgebra {x^3, x^2*y, y^3, x*y^2};
@@ -1677,7 +1698,7 @@ document {
                 List => "generators of the toric ring"},
      Outputs => {
                  MonomialSubalgebra => "the integral closure of the toric ring"},
-    PARA{},"The toric ring S is the subalgebra of the basering generated by the monomials in the list L. The function computes the integral closure T of S in the surrounding polynomial ring. If the option ", TO allComputations, " is set to true, all data that has been computed by ", TT "Normaliz", " is stored in a ", TO RationalCone, " in the CacheTable of the monomial subalgebra returned.",
+    PARA{},"The toric ring S is the subalgebra of the basering generated by the monomials in the list L. The function computes the integral closure T of S in the surrounding polynomial ring. If the option ", TO allComputations, " is set to true, the available outputs listed on the option page are stored in a ", TO RationalCone, " in the CacheTable of the monomial subalgebra returned.",
      EXAMPLE lines ///
           R=ZZ/37[x,y,t];
           L={x^3, x^2*y, y^3, x*y^2};
@@ -1710,7 +1731,7 @@ document {
                 MonomialSubalgebra => "the toric ring"},
      Outputs => {
                  MonomialSubalgebra => "the integral closure of the toric ring"},
-    PARA{},"The toric ring S is the monomial subalgebra given. The function computes the integral closure T of S in the surrounding polynomial ring. If the option ", TO allComputations, " is set to true, all data that has been computed by ", TT "Normaliz", " is stored in a ", TO RationalCone, " in the CacheTable of the monomial subalgebra returned.",
+    PARA{},"The toric ring S is the monomial subalgebra given. The function computes the integral closure T of S in the surrounding polynomial ring. If the option ", TO allComputations, " is set to true, the available outputs listed on the option page are stored in a ", TO RationalCone, " in the CacheTable of the monomial subalgebra returned.",
      EXAMPLE lines ///
           R=ZZ/37[x,y,t];
           S=createMonomialSubalgebra {x^3, x^2*y, y^3, x*y^2};
@@ -1796,7 +1817,7 @@ document {
        MonomialSubalgebra => "generated by the lattice points of the polytope",
        MonomialSubalgebra => "the Ehrhart ring of the polytope"},
     PARA{}, "The exponent vectors of the given monomials are considered as vertices of a lattice polytope P.
-     The Ehrhart ring of a (lattice) polytope P is the monoid algebra defined by the monoid of lattice points in the cone over the polytope P; see Bruns and Gubeladze, Polytopes, Rings, and K-theory, Springer 2009, pp. 228, 229. The function returns two monomial subalgebras, the first has as generators the monomials representing the lattice points of the polytope, the second is the Ehrhart ring. Since these are defined in a polynomial ring with an additional variable, the function creates a new polynomial ring with an additional variable. If the option ", TO allComputations, " is set to true, all data that has been computed by ", TT "Normaliz", " is stored in a ", TO RationalCone, " in the CacheTable of the monomial subalgebras returned (it is the same cone for both subalgebras).",
+     The Ehrhart ring of a (lattice) polytope P is the monoid algebra defined by the monoid of lattice points in the cone over the polytope P; see Bruns and Gubeladze, Polytopes, Rings, and K-theory, Springer 2009, pp. 228, 229. The function returns two monomial subalgebras, the first has as generators the monomials representing the lattice points of the polytope, the second is the Ehrhart ring. Since these are defined in a polynomial ring with an additional variable, the function creates a new polynomial ring with an additional variable. If the option ", TO allComputations, " is set to true, the available outputs listed on the option page are stored in a ", TO RationalCone, " in the CacheTable of the monomial subalgebras returned (it is the same cone for both subalgebras).",
      EXAMPLE lines ///
           R=ZZ/37[x,y];
           L={x^3, x^2*y, y^3, x*y^2};
@@ -1834,7 +1855,7 @@ document {
        MonomialSubalgebra => "generated by the lattice points of the polytope",
        MonomialSubalgebra => "the Ehrhart ring of the polytope"},
      PARA{},"The exponent vectors of the given monomials are considered as vertices of a lattice polytope P.
-     The Ehrhart ring of a (lattice) polytope P is the monoid algebra defined by the monoid of lattice points in the cone over the polytope P; see Bruns and Gubeladze, Polytopes, Rings, and K-theory, Springer 2009, pp. 228, 229. The function returns two monomial subalgebras, the first has as generators the monomials representing the lattice points of the polytope, the second is the Ehrhart ring. If there is already a free variable in the original ring (i.e. a variable that does not appear in any of the monomials in L), you can give the function that variable as second input. The function then uses it instead of creating a new one.  If the option ", TO allComputations, " is set to true, all data that has been computed by ", TT "Normaliz", " is stored in a ", TO RationalCone, " in the CacheTable of the monomial subalgebras returned (it is the same cone for both subalgebras). ",
+     The Ehrhart ring of a (lattice) polytope P is the monoid algebra defined by the monoid of lattice points in the cone over the polytope P; see Bruns and Gubeladze, Polytopes, Rings, and K-theory, Springer 2009, pp. 228, 229. The function returns two monomial subalgebras, the first has as generators the monomials representing the lattice points of the polytope, the second is the Ehrhart ring. If there is already a free variable in the original ring (i.e. a variable that does not appear in any of the monomials in L), you can give the function that variable as second input. The function then uses it instead of creating a new one.  If the option ", TO allComputations, " is set to true, the available outputs listed on the option page are stored in a ", TO RationalCone, " in the CacheTable of the monomial subalgebras returned (it is the same cone for both subalgebras). ",
     EXAMPLE  lines ///
     R=ZZ/37[x,y,t];
     L={x^3, x^2*y, y^3, x*y^2};
@@ -1942,7 +1963,7 @@ document {
 	      Ideal => "the integral closure of the input ideal",
 	      MonomialSubalgebra => "the normalization of the Rees algebra of I"},
      PARA{},"The leading monomials of the elements of I are considered as generators of a monomial ideal. This function computes the integral closure of ", TEX "I\\subset R", " in the polynomial ring R[t] and the normalization of its Rees algebra. If ", TEX "f_1,\\ldots,f_m", " are the monomial generators of I, then the normalization of the Rees algebra is the integral closure of ", TEX "K[f_1t,\\ldots,f_nt]", " in R[t]. For a definition of the Rees algebra (or Rees ring) see Bruns and Herzog, Cohen-Macaulay rings, Cambridge University Press 1998, p. 182. The function returns the integral closure of the ideal I and the normalization of its Rees algebra. Since the Rees algebra is defined in a polynomial ring with an additional variable, the function creates a new polynomial ring with an additional variable.
-If the option ", TO allComputations, " is set to true, all data that has been computed by ", TT "Normaliz", " is stored in a ", TO RationalCone, " in the CacheTable of the monomial subalgebra returned. This method can also be used with the option ",TO grading,".",
+If the option ", TO allComputations, " is set to true, the available outputs listed on the option page are stored in a ", TO RationalCone, " in the CacheTable of the monomial subalgebra returned. This method can also be used with the option ",TO grading,".",
      EXAMPLE lines ///
           R=ZZ/37[x,y];
           I=ideal(x^3, x^2*y, y^3, x*y^2);
@@ -1961,7 +1982,7 @@ document {
      Outputs => {
 	      Ideal => "the integral closure of the input ideal",
 	      MonomialSubalgebra => "the normalization of the Rees algebra of I"},
-     PARA{},"The leading monomials of the elements of I are considered as generators of a monomial ideal. This function computes the integral closure of ", TEX "I\\subset R", " in the polynomial ring R[t] and the normalization of its Rees algebra. If ", TEX "f_1,\\ldots,f_m", " are the monomial generators of I, then the normalization of the Rees algebra is the integral closure of ", TEX "K[f_1t,\\ldots,f_nt]", " in R[t]. For a definition of the Rees algebra (or Rees ring) see Bruns and Herzog, Cohen-Macaulay rings, Cambridge University Press 1998, p. 182. The function returns the integral closure of the ideal I and the normalization of its Rees algebra. If there is a free variable in the original ring (i.e. a variable that does not appear in any of the generators of I), you can give the function that variable as second input. The function then uses it instead of creating a new one. Note that in this case the input ideal is considered as ideal in the smaller polynomial ring. If the option ", TO allComputations, " is set to true, all data that has been computed by ", TT "Normaliz", " is stored in a ", TO RationalCone, " in the CacheTable of the monomial subalgebra returned. This method can also be used with the option ",TO grading,".",
+     PARA{},"The leading monomials of the elements of I are considered as generators of a monomial ideal. This function computes the integral closure of ", TEX "I\\subset R", " in the polynomial ring R[t] and the normalization of its Rees algebra. If ", TEX "f_1,\\ldots,f_m", " are the monomial generators of I, then the normalization of the Rees algebra is the integral closure of ", TEX "K[f_1t,\\ldots,f_nt]", " in R[t]. For a definition of the Rees algebra (or Rees ring) see Bruns and Herzog, Cohen-Macaulay rings, Cambridge University Press 1998, p. 182. The function returns the integral closure of the ideal I and the normalization of its Rees algebra. If there is a free variable in the original ring (i.e. a variable that does not appear in any of the generators of I), you can give the function that variable as second input. The function then uses it instead of creating a new one. Note that in this case the input ideal is considered as ideal in the smaller polynomial ring. If the option ", TO allComputations, " is set to true, the available outputs listed on the option page are stored in a ", TO RationalCone, " in the CacheTable of the monomial subalgebra returned. This method can also be used with the option ",TO grading,".",
      EXAMPLE lines ///
           R=ZZ/37[x,y,t];
           I=ideal(x^3, x^2*y, y^3, x*y^2);
