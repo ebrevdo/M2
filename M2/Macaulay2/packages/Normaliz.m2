@@ -557,11 +557,38 @@ ehrhartRing(List, RingElement) := opts -> (L, t) -> (
 -- torus invariants and valuation rings and ideals
 ----------------------------------------------------------------------
 
+-- The order is stored for ZZ/p and GF(q). Other field presentations can
+-- be fraction fields or finite-dimensional algebras over a smaller field.
+fieldCardinality = K -> (
+    if K.?order then return K.order;
+    p := char K;
+    if p == 0 then return infinity;
+    if instance(K, FractionField) then return fieldCardinality baseRing K;
+    if isPolynomialRing K then
+        return if numgens K == 0 then fieldCardinality coefficientRing K else infinity;
+    if not isQuotientRing K then error "cannot determine the cardinality of the coefficient field";
+    I := flattenRing(K, Result => Ideal);
+    A := ring I;
+    k := coefficientRing A;
+    q := if k === ZZ then p else fieldCardinality k;
+    if q === infinity then return infinity;
+    if k === ZZ then (
+        if not isPrime p then error "expected a coefficient field";
+        if numgens A == 0 then return p;
+        I = sub(I, (ZZ/p)(monoid A)));
+    if dim I > 0 then infinity else q^(numColumns basis comodule I))
+
+torusConstraints = (T, R) -> (
+    if numRows T == 0 or numColumns T == 0 then return (T, "equations");
+    q := fieldCardinality coefficientRing R;
+    if q === infinity then (T, "equations")
+    else (lift(T, ZZ) | map(ZZ^(numRows T), ZZ^1, (i,j) -> q - 1), "congruences"))
+
 torusInvariants = method(Options => options normaliz)
 torusInvariants(Matrix, Ring) := opts -> (T, R) -> (
     if numgens R != numColumns T then error "torusInvariants: wrong number of columns in matrix";
 
-    subalgebraFromCone(runNormaliz(T, "equations", opts), R))
+    subalgebraFromCone(normaliz({torusConstraints(T, R)}, opts), R))
 
 finiteDiagInvariants = method(Options => options normaliz);
 finiteDiagInvariants(Matrix, Ring) := opts -> (M, R) -> (
@@ -574,7 +601,7 @@ diagInvariants(Matrix, Matrix, Ring) := opts -> (T, F, R) -> (
     if numgens R != numColumns T or numgens R != numColumns F - 1
     then error "diagInvariants: wrong number of columns in matrix";
 
-    subalgebraFromCone(normaliz({(T, "equations"), (F, "congruences")}, opts), R))
+    subalgebraFromCone(normaliz({torusConstraints(T, R), (F, "congruences")}, opts), R))
 
 intersectionValRings = method(Options => options normaliz)
 intersectionValRings(Matrix, Ring) := opts -> (V, R) -> (
@@ -613,6 +640,43 @@ intersectionValRingIdeals(Matrix, Ring) := opts -> (V, R) -> (
 ----------------------------------------------------------------------
 
 beginDocumentation()
+
+TEST ///
+-- Finite-field torus invariants use the order of the multiplicative group.
+-- Over ZZ/2 the group is trivial, and over ZZ/3 the torus modulus is two. The
+-- mixed action over ZZ/5 exercises torus and finite moduli of four and two.
+T = matrix {{1,-1}};
+F = map(ZZ^0, ZZ^3, 0);
+R = (ZZ/2)[x,y];
+scan({torusInvariants(T,R), diagInvariants(T,F,R)}, S ->
+    assert(ring S === R and set gens S === set {x,y}));
+R = (ZZ/3)[x,y];
+S = torusInvariants(T, R, grading => {1,2}, allComputations => true);
+assert(set gens S === set {x^2,x*y,y^2});
+assert(S.cache#"cone"#"inv"#"grading" == (1,2) and S.cache#"cone"#?"cgr");
+assert(set gens torusInvariants(id_(ZZ^2), R) === set {x^2,y^2});
+assert(set gens diagInvariants(T, matrix {{0,1,2}}, R) === set {x^2,y^2});
+R = (ZZ/5)[x,y];
+assert(set gens diagInvariants(matrix {{1,0}}, matrix {{0,1,2}}, R) === set {x^4,y^2});
+///
+
+TEST ///
+-- A weight-one variable gives the invariant generator z^3 in each
+-- presentation of the four-element field. The matrix over ZZ/2 also exercises
+-- lifting weights to integers. The infinite rational function field has the
+-- same characteristic and gives only scalar invariants.
+B = (ZZ/2)[u];
+E = B/(u^2+u+1);
+scan({GF 4, E, toField E}, K -> (
+    P := K[z];
+    S := torusInvariants(matrix {{1}}, P);
+    assert(ring S === P and gens S === {P_0^3})));
+P = (GF 4)[z];
+assert(gens torusInvariants(matrix(ZZ/2, {{1}}), P) === {z^3});
+P = (frac B)[z];
+S = torusInvariants(matrix {{1}}, P);
+assert(ring S === P and gens S === {});
+///
 
 TEST ///
 -- Binomial normalization rejects nonconstant units with either output option.
@@ -2042,6 +2106,11 @@ PARA{},"This method can be used with the options ", TO allComputations, " and ",
           T=matrix({{-1,-1,2,0},{1,1,-2,-1}});
           torusInvariants(T,R)
      ///,
+     PARA{}, "For a field with ", TEX "q", " elements, the multiplicative group is cyclic of order ", TEX "q-1", ". A monomial is invariant exactly when its weight in every row is divisible by ", TEX "q-1", ". Over an infinite field each weight must be zero.",
+     EXAMPLE lines ///
+          R=(ZZ/3)[x,y];
+          torusInvariants(matrix {{1,-1}}, R)
+     ///,
      SeeAlso => {finiteDiagInvariants, diagInvariants},
      }
 
@@ -2058,7 +2127,10 @@ document {
 },
      Outputs => {
                  MonomialSubalgebra => {"the ring of invariants"}},
-     PARA{}, "This function computes the ring of invariants of a diagonalizable group ", TEX "D = T\\times G", " where T is a torus and G is a finite abelian group, both acting diagonally on the polynomial ring ", TEX "K[X_1,\\ldots,X_n]",". The group actions are specified by the input matrices M and N. The first matrix specifies the torus action, the second the action of the finite group. See ", TO torusInvariants, " or ", TO finiteDiagInvariants, " for more detail. The output is the monomial subalgebra of invariants.",
+     PARA{}, "This function computes the ring of invariants of a diagonalizable group ", TEX "D = T\\times G", " where T is a torus and G is a finite abelian group, both acting diagonally on the polynomial ring ", TEX "K[X_1,\\ldots,X_n]",".",
+     PARA{}, "The torus acts through its points over the coefficient field. Over a field with ", TEX "q",
+     " elements, the rows of the torus weight matrix impose congruences modulo ", TEX "q-1",
+     ". Each row of the finite group matrix imposes a congruence with its specified modulus. See ", TO torusInvariants, " or ", TO finiteDiagInvariants, " for more detail. The output is the monomial subalgebra of invariants.",
 PARA{},"This method can be used with the options ", TO allComputations, " and ", TO grading , ".",
      EXAMPLE lines ///
           R=QQ[x,y,z,w];
