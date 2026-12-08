@@ -1103,6 +1103,104 @@ nmzDataPath = "";
 removeDirectory dir;
 ///
 
+TEST ///
+-- Grading and allComputations reach both normaliz overloads and the toric
+-- ring wrappers. The cached cone gains the requested data and keeps the same
+-- generators. Weights of two on both x and y descend modulo x-y.
+M = id_(ZZ^2);
+R = QQ[x,y];
+L = {x^2, y^2};
+S = createMonomialSubalgebra L;
+checkCone = (basic, full, expected) -> (
+    assert(set keys basic === set {"gen", "inv"});
+    assert(set entries basic#"gen" === expected and set entries full#"gen" === expected);
+    assert(set entries full#"sup" === set {{1,0}, {0,1}});
+    assert(full#"inv"#"grading" === (2,3) and basic#"inv"#"grading" =!= (2,3)));
+checkCone(normaliz(M, "integral_closure"),
+    normaliz(M, "integral_closure", grading => {2,3}, allComputations => true), set entries M);
+checkCone(normaliz {(M, "integral_closure")},
+    normaliz({(M, "integral_closure")}, grading => {2,3}, allComputations => true), set entries M);
+-- Normalization uses the lattice spanned by the rows. Integral closure uses the ambient lattice.
+scan({L, S}, input -> (
+    A := normalToricRing input;
+    B := normalToricRing(input, grading => {2,3}, allComputations => true);
+    assert(ring B === R and set gens B === set L);
+    checkCone(A.cache#"cone", B.cache#"cone", set {{2,0}, {0,2}});
+    A = intclToricRing input;
+    B = intclToricRing(input, grading => {2,3}, allComputations => true);
+    assert(ring B === R and set gens B === set {x,y});
+    checkCone(A.cache#"cone", B.cache#"cone", set entries M)));
+I = ideal(x-y);
+A = normalToricRing(I, symbol h);
+B = normalToricRing(I, symbol h, grading => {2,2}, allComputations => true);
+assert(numgens ring B == 1 and gens B === {(ring B)_0});
+assert(not A.cache#"cone"#?"sup" and B.cache#"cone"#"sup" == matrix {{1}});
+assert(A.cache#"cone"#"inv"#"grading" =!= toSequence {2} and B.cache#"cone"#"inv"#"grading" === toSequence {2});
+///
+
+TEST ///
+-- The invariant and valuation wrappers forward grading and allComputations.
+-- The test checks the cached constraints, the algebra generators, and the
+-- valuation module generators against their expected values.
+R = QQ[x,y];
+T = matrix {{1,-1}};
+F = matrix {{1,0,2}};
+V = matrix {{1,-1}};
+checkAlgebra = (basic, full, expected, weights) -> (
+    assert(ring basic === R and ring full === R);
+    assert(set gens basic === set expected and set gens full === set expected);
+    A := basic.cache#"cone";
+    B := full.cache#"cone";
+    assert(not A#?"sup" and B#?"sup" and B#?"equ" and B#?"cgr");
+    assert(A#"inv"#"grading" =!= weights and B#"inv"#"grading" === weights));
+-- Torus invariance forces equal exponents. The finite factor forces the first exponent even.
+checkAlgebra(torusInvariants(T,R), torusInvariants(T,R, grading => {2,3}, allComputations => true),
+    {x*y}, (2,3));
+checkAlgebra(finiteDiagInvariants(F,R), finiteDiagInvariants(F,R, grading => {2,3}, allComputations => true),
+    {x^2,y}, (2,3));
+checkAlgebra(diagInvariants(T,F,R), diagInvariants(T,F,R, grading => {2,3}, allComputations => true),
+    {x^2*y^2}, (2,3));
+-- Valuation a-b >= 0 gives K[x,xy]. Lowering the bound to -1 adds y as a module generator.
+checkAlgebra(intersectionValRings(V,R), intersectionValRings(V,R, grading => {2,3}, allComputations => true),
+    {x,x*y}, (2,3));
+V = matrix {{1,-1,-1}};
+H = intersectionValRingIdeals(V,R);
+G = intersectionValRingIdeals(V,R, grading => {2,3,1}, allComputations => true);
+checkAlgebra(H#"subalgebra", G#"subalgebra", {x,x*y}, (2,3,1));
+assert(set H#"module generators" === set {1_R,y} and set G#"module generators" === set {1_R,y});
+///
+
+TEST ///
+-- The Rees calculation and both Ehrhart overloads retain their generators
+-- when extra cone output is requested. The cache records the explicit Rees
+-- grading and the natural Ehrhart grading by homogenizing degree.
+R = QQ[x,y];
+I = ideal(x^2, y^2);
+(J, S) = intclMonIdeal I;
+(K, T) = intclMonIdeal(I, grading => {2,3,1}, allComputations => true);
+C = S.cache#"cone";
+D = T.cache#"cone";
+assert(not C#?"sup" and D#?"sup" and D#"inv"#"grading" === (2,3,1));
+assert(C#"inv"#"grading" =!= (2,3,1) and set entries C#"gen" === set entries D#"gen");
+P = ring T;
+assert(K == ideal(P_0^2, P_0*P_1, P_1^2) and set gens T === set {P_0, P_1, P_0^2*P_2, P_0*P_1*P_2, P_1^2*P_2});
+-- The segment from (2,0) to (0,2) has three lattice points and a degree-one Hilbert basis.
+checkSegment = (basic, full) -> (
+    (A, B) := basic;
+    (E, F) := full;
+    P := ring E;
+    C := E.cache#"cone";
+    assert(not A.cache#"cone"#?"sup" and not B.cache#"cone"#?"sup");
+    assert(C === F.cache#"cone" and C#?"sup" and C#"inv"#"grading" === (0,0,1));
+    assert(set gens E === set {P_0^2, P_0*P_1, P_1^2});
+    assert(set gens F === set {P_0^2*P_2, P_0*P_1*P_2, P_1^2*P_2}));
+L = {R_0^2, R_1^2};
+checkSegment(ehrhartRing L, ehrhartRing(L, allComputations => true));
+R = QQ[x,y,t];
+L = {x^2, y^2};
+checkSegment(ehrhartRing(L,t), ehrhartRing(L,t, allComputations => true));
+///
+
 document {
      Key => Normaliz,
      Headline => "an interface to use Normaliz in Macaulay 2",
