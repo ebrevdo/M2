@@ -808,6 +808,20 @@ assert(set gens B === set {P_0^2*P_2, P_1^3*P_2});
 ///
 
 TEST ///
+-- The Rees grading follows Normaliz's coordinate order with t in the middle
+-- of the ambient ring. Distinct weights distinguish the base coordinates from
+-- the trailing Rees degree.
+R = QQ[x,t,y];
+I = ideal(x^2, y^2);
+(J, S) = intclMonIdeal(I, t, allComputations => true, grading => {2,3,1});
+assert(ring J === R and ring S === R and J == ideal(x^2, x*y, y^2));
+assert(set gens S === set {x, y, x^2*t, x*y*t, y^2*t});
+C = S.cache#"cone";
+assert(C#?"sup" and C#"inv"#"grading" === (2,3,1));
+assert(set entries C#"gen" === set {{1,0,0},{0,1,0},{2,0,1},{1,1,1},{0,2,1}});
+///
+
+TEST ///
 -- The Rees and Ehrhart constructions preserve the base-variable order.
 -- Placing t first leaves two variables after it, so swapping columns would
 -- exchange the exponents of x and y.
@@ -1800,8 +1814,21 @@ EXAMPLE lines ///
 
 document {
      Key => {grading},
-PARA{}, "grading is an option for ", TO normaliz, ", ", TO intclToricRing, ", ", TO normalToricRing, ", ", TO intclMonIdeal, ", ",TO torusInvariants, ", ",TO finiteDiagInvariants, ", ",TO diagInvariants, ", ",TO intersectionValRings, ", ",TO intersectionValRingIdeals, ". Its default value is an empty list. If it is set to a list of integers it will be used as grading. This has no influence on the generators of the computed objects, but on additional data like the multiplicity or the Hilbert series.
-The grading may have non-positive entries, but it must give positive values for all generators.",
+PARA{}, "The default empty list leaves the grading to ", EM "Normaliz", ". A supplied list of integers gives the coefficients of the degree as a linear form. For a positive grading its value must be positive on each nonzero monoid generator. The grading determines such invariants as the Hilbert series and multiplicity and preserves the Hilbert basis.",
+UL{
+    {"For ", TO intclToricRing, ", ", TO normalToricRing, " on monomials, ",
+     TO torusInvariants, ", ", TO finiteDiagInvariants, ", ", TO diagInvariants, ", and ",
+     TO intersectionValRings, ", give one weight per polynomial variable, in ring order. The final modulus in a congruence row has no weight."},
+    {"For ", TO (normalToricRing,Ideal,Thing), ", give one weight per variable of the input ring. Every binomial relation must be homogeneous for these weights. The result expresses the induced grading in quotient-lattice coordinates. On a rank-zero quotient all input weights must be zero."},
+    {"For ", TO intclMonIdeal, ", list the weights of the base variables in ring order, followed by the weight of the Rees variable. If the input ring has ", TEX "n", " variables, the automatic-variable form needs ", TEX "n+1", " entries. With an explicit variable it needs ", TEX "n", " entries. Move that variable's weight to the end even when it occurs first or in the middle of the ring."},
+    {"For ", TO intersectionValRingIdeals, ", give one weight per ring variable followed by one for the auxiliary coordinate. The latter multiplies the bound in each homogenized inequality. Thus a ring in ", TEX "n", " variables needs ", TEX "n+1", " weights."},
+},
+PARA{}, "For direct calls to ", TO normaliz, ", the input type determines the layout.",
+UL{
+    {TT "integral_closure, normalization, inequalities, equations", " take one weight per column. For ", TT "normal_toric_ideal", ", use one per column of the relation matrix and give both terms of each relation the same degree."},
+    {TT "congruences", " takes one weight per column preceding the modulus. With ", TT "inhom_inequalities, inhom_equations, inhom_congruences", ", give just the weights of the unknowns, omitting the constant and any modulus. The program appends a zero weight for the homogenizing coordinate."},
+    {TT "rees_algebra", " takes one weight per input column followed by the Rees weight. The ", TT "polytope", " input type uses its fixed last-coordinate grading and requires the default empty list. The wrapper ", TO ehrhartRing, " uses this fixed grading."},
+},
 EXAMPLE lines ///
           R=ZZ/37[x,y,t];
           L={x^3, x^2*y, y^3, x*y^2};
@@ -2274,7 +2301,7 @@ document {
 document {
      Key => {intclMonIdeal},
      Headline => "normalization of Rees algebra",
-     "This function computes the integral closure of a monomial ideal ", TEX "I=(f_1,\\ldots,f_m)\\subset R", " in the polynomial ring R[t] and the normalization of its Rees algebra. The normalization of the Rees algebra is the integral closure of ", TEX "R[f_1t,\\ldots,f_mt]", " in R[t]. For a definition of the Rees algebra (or Rees ring) see Bruns and Herzog, Cohen-Macaulay rings, Cambridge University Press 1998, p. 182. ",
+     "Given an ideal, take the leading monomials of its nonzero supplied generators in the input ring's monomial order. Let ", TEX "J=(f_1,\\ldots,f_m)\\subset R", " be the resulting monomial ideal. The function returns its integral closure, extended to ", TEX "R[t]", ", and the integral closure of its Rees algebra ", TEX "R[Jt]=R[f_1t,\\ldots,f_mt]", " in ", TEX "R[t]", ". See Bruns and Herzog, ", EM "Cohen-Macaulay Rings", ", Cambridge University Press, 1998, p. 182.",
      PARA{}, "The Rees algebra of the zero ideal consists of the base ring in degree zero. Over a polynomial ring with no variables, the Rees algebra of the unit ideal is ", TEX "R[t]", ". In both cases the returned subalgebra stores the computed cone in its cache.",
      }
 
@@ -2282,9 +2309,9 @@ document {
      Key => {(intclMonIdeal, Ideal)},
      Headline => "normalization of Rees algebra",
      Usage => "intclMonIdeal I",
-     Inputs => {Ideal => "the leading monomials of the elements of the ideal are considered as generators of a monomial ideal"},
-     Outputs => {Ideal => "the integral closure of the input ideal", MonomialSubalgebra => "the normalization of the Rees algebra of I" },
-     PARA{},"The function takes the leading monomial of each supplied generator in the monomial order of the input ring. This function computes the integral closure of ", TEX "I\\subset R", " in the polynomial ring R[t] and the normalization of its Rees algebra. If ", TEX "f_1,\\ldots,f_m", " are the monomial generators of I, then the normalization of the Rees algebra is the integral closure of ", TEX "K[f_1t,\\ldots,f_nt]", " in R[t]. For a definition of the Rees algebra (or Rees ring) see Bruns and Herzog, Cohen-Macaulay rings, Cambridge University Press 1998, p. 182. The function returns the integral closure of the ideal I and the normalization of its Rees algebra. Since the Rees algebra is defined in a polynomial ring with an additional variable, the function creates a new polynomial ring with an additional variable.",
+     Inputs => {Ideal => "an ideal whose supplied generators determine a monomial ideal by their leading monomials"},
+     Outputs => {Ideal => "the integral closure of the monomial ideal, extended to the output polynomial ring", MonomialSubalgebra => "the normalization of the Rees algebra of the monomial ideal" },
+     PARA{}, "Let ", TEX "R", " be the input ring. The function creates an ambient polynomial ring ", TEX "R[t]", " for both outputs, appending a variable whose name is free in ", TEX "R", ". Let ", TEX "f_1,\\ldots,f_m", " be the leading monomials of the nonzero supplied generators in the input ring. The normalized Rees algebra is the integral closure of ", TEX "R[f_1t,\\ldots,f_mt]", " in ", TEX "R[t]", ". Its degree-zero part is ", TEX "R", " and its degree-one part gives the integral closure of the monomial ideal times ", TEX "t", ".",
      EXAMPLE lines ///
           R=ZZ/37[x,y];
           I=ideal(x^3, x^2*y, y^3, x*y^2);
@@ -2345,13 +2372,13 @@ document {
      Headline => "normalization of Rees algebra",
      Usage => "intclMonIdeal(I,t)",
      Inputs => {
-         Ideal => "the leading monomials of the elements of the ideal are considered as generators of a monomial ideal",
-         RingElement => " the free variable of the ring that should be used for the computation (optional)"},
+         Ideal => "an ideal whose supplied generators determine a monomial ideal by their leading monomials",
+         RingElement => "a variable of the input ring absent from every supplied generator"},
      Outputs => {
-	      Ideal => "the integral closure of the input ideal",
-	      MonomialSubalgebra => "the normalization of the Rees algebra of I"},
-     PARA{},"The function takes the leading monomial of each supplied generator in the monomial order of the input ring. This function computes the integral closure of ", TEX "I\\subset R", " in the polynomial ring R[t] and the normalization of its Rees algebra. If ", TEX "f_1,\\ldots,f_m", " are the monomial generators of I, then the normalization of the Rees algebra is the integral closure of ", TEX "K[f_1t,\\ldots,f_nt]", " in R[t]. For a definition of the Rees algebra (or Rees ring) see Bruns and Herzog, Cohen-Macaulay rings, Cambridge University Press 1998, p. 182. The function returns the integral closure of the ideal I and the normalization of its Rees algebra. If there is a free variable in the original ring (i.e. a variable that does not appear in any of the generators of I), you can give the function that variable as second input. The function then uses it instead of creating a new one. Note that in this case the input ideal is considered as ideal in the smaller polynomial ring.",
-    EXAMPLE  lines ///
+	      Ideal => "the integral closure of the monomial ideal, extended to the output polynomial ring",
+	      MonomialSubalgebra => "the normalization of the Rees algebra of the monomial ideal"},
+     PARA{}, "The base ring ", TEX "R", " is generated by all variables of the input ring except the chosen Rees variable ", TEX "t", ". Both outputs belong to the original ambient polynomial ring ", TEX "R[t]", ". Let ", TEX "f_1,\\ldots,f_m", " be the leading monomials of the nonzero supplied generators in the input ring. The normalized Rees algebra is the integral closure of ", TEX "R[f_1t,\\ldots,f_mt]", " in ", TEX "R[t]", ". Its degree-zero part is ", TEX "R", " and its degree-one part gives the integral closure of the monomial ideal times ", TEX "t", ".",
+     EXAMPLE  lines ///
       R=ZZ/37[x,y,t];
       I=ideal(x^3, x^2*y, y^3, x*y^2);
       (intCl,normRees)=intclMonIdeal(I,t);
@@ -2364,12 +2391,12 @@ document {
      Key => { [(intclMonIdeal,Ideal),allComputations],[(intclMonIdeal,Ideal),grading]},
      Headline => "normalization of Rees algebra",
      Usage => "intclMonIdeal I",
-     Inputs => {Ideal => "the leading monomials of the elements of the ideal are considered as generators of a monomial ideal",},
+     Inputs => {Ideal => "an ideal whose supplied generators determine a monomial ideal by their leading monomials",},
      Outputs => {
-	      Ideal => "the integral closure of the input ideal",
-	      MonomialSubalgebra => "the normalization of the Rees algebra of I"},
-     PARA{},"The function takes the leading monomial of each supplied generator in the monomial order of the input ring. This function computes the integral closure of ", TEX "I\\subset R", " in the polynomial ring R[t] and the normalization of its Rees algebra. If ", TEX "f_1,\\ldots,f_m", " are the monomial generators of I, then the normalization of the Rees algebra is the integral closure of ", TEX "K[f_1t,\\ldots,f_nt]", " in R[t]. For a definition of the Rees algebra (or Rees ring) see Bruns and Herzog, Cohen-Macaulay rings, Cambridge University Press 1998, p. 182. The function returns the integral closure of the ideal I and the normalization of its Rees algebra. Since the Rees algebra is defined in a polynomial ring with an additional variable, the function creates a new polynomial ring with an additional variable.
-If the option ", TO allComputations, " is set to true, the available outputs listed on the option page are stored in a ", TO RationalCone, " in the CacheTable of the monomial subalgebra returned. This method can also be used with the option ",TO grading,".",
+	      Ideal => "the integral closure of the monomial ideal, extended to the output polynomial ring",
+	      MonomialSubalgebra => "the normalization of the Rees algebra of the monomial ideal"},
+     PARA{}, "Let ", TEX "R", " be the input ring. The function creates an ambient polynomial ring ", TEX "R[t]", " for both outputs, appending a variable whose name is free in ", TEX "R", ". Let ", TEX "f_1,\\ldots,f_m", " be the leading monomials of the nonzero supplied generators in the input ring. The normalized Rees algebra is the integral closure of ", TEX "R[f_1t,\\ldots,f_mt]", " in ", TEX "R[t]", ". Its degree-zero part is ", TEX "R", " and its degree-one part gives the integral closure of the monomial ideal times ", TEX "t", ".",
+     PARA{}, "Set ", TO allComputations, " to store additional output in the subalgebra's cached cone. The option ", TO grading, " takes the weights of the base variables in order followed by the Rees weight.",
      EXAMPLE lines ///
           R=ZZ/37[x,y];
           I=ideal(x^3, x^2*y, y^3, x*y^2);
@@ -2383,17 +2410,20 @@ document {
             [(intclMonIdeal,Ideal,RingElement),grading]},
      Headline => "normalization of Rees algebra",
      Usage => "intclMonIdeal(I,t)",
-     Inputs => {Ideal => "the leading monomials of the elements of the ideal are considered as generators of a monomial ideal",
-                RingElement => " the free variable of the ring that should be used for the computation (optional)"},
+     Inputs => {Ideal => "an ideal whose supplied generators determine a monomial ideal by their leading monomials",
+                RingElement => "a variable of the input ring absent from every supplied generator"},
      Outputs => {
-	      Ideal => "the integral closure of the input ideal",
-	      MonomialSubalgebra => "the normalization of the Rees algebra of I"},
-     PARA{},"The function takes the leading monomial of each supplied generator in the monomial order of the input ring. This function computes the integral closure of ", TEX "I\\subset R", " in the polynomial ring R[t] and the normalization of its Rees algebra. If ", TEX "f_1,\\ldots,f_m", " are the monomial generators of I, then the normalization of the Rees algebra is the integral closure of ", TEX "K[f_1t,\\ldots,f_nt]", " in R[t]. For a definition of the Rees algebra (or Rees ring) see Bruns and Herzog, Cohen-Macaulay rings, Cambridge University Press 1998, p. 182. The function returns the integral closure of the ideal I and the normalization of its Rees algebra. If there is a free variable in the original ring (i.e. a variable that does not appear in any of the generators of I), you can give the function that variable as second input. The function then uses it instead of creating a new one. Note that in this case the input ideal is considered as ideal in the smaller polynomial ring. If the option ", TO allComputations, " is set to true, the available outputs listed on the option page are stored in a ", TO RationalCone, " in the CacheTable of the monomial subalgebra returned. This method can also be used with the option ",TO grading,".",
+	      Ideal => "the integral closure of the monomial ideal, extended to the output polynomial ring",
+	      MonomialSubalgebra => "the normalization of the Rees algebra of the monomial ideal"},
+     PARA{}, "The base ring ", TEX "R", " is generated by all variables of the input ring except the chosen Rees variable ", TEX "t", ". Both outputs belong to the original ambient polynomial ring ", TEX "R[t]", ". Let ", TEX "f_1,\\ldots,f_m", " be the leading monomials of the nonzero supplied generators in the input ring. The normalized Rees algebra is the integral closure of ", TEX "R[f_1t,\\ldots,f_mt]", " in ", TEX "R[t]", ". Its degree-zero part is ", TEX "R", " and its degree-one part gives the integral closure of the monomial ideal times ", TEX "t", ".",
+     PARA{}, "Set ", TO allComputations, " to store additional output in the subalgebra's cached cone. The option ", TO grading, " takes the weights of the base variables in order followed by the Rees weight.",
      EXAMPLE lines ///
-          R=ZZ/37[x,y,t];
-          I=ideal(x^3, x^2*y, y^3, x*y^2);
-          (intCl,normRees)=intclMonIdeal(allComputations=>true,I)
-           normRees.cache#"cone"
+          R = (ZZ/37)[x,t,y];
+          I = ideal(x^2, y^2);
+          (J, S) = intclMonIdeal(I, t, allComputations => true, grading => {2,3,1});
+          (ring S === R, J == ideal(x^2, x*y, y^2))
+          gens S
+          S.cache#"cone"#"inv"#"grading"
      ///,
 }
 
