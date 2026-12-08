@@ -1125,6 +1125,12 @@ scan({dir, dir | "/"}, path -> (
     assert(C#"gen" == matrix {{1,1}} and readNmzData "gen" == C#"gen");
     rmNmzFiles();
     assert(not fileExists(prefix | ".gen"))));
+-- An absolute project name takes precedence over the selected data directory.
+nmzDataPath = dir | "/unused";
+nmzFilename = dir | "/absolute";
+C = normaliz(matrix {{2}}, "normalization");
+assert(C#"gen" == matrix {{2}} and fileExists(nmzFilename | ".gen"));
+rmNmzFiles();
 nmzDataPath = "";
 removeDirectory dir;
 ///
@@ -1410,7 +1416,7 @@ EXAMPLE lines ///
   intcl
   rees
 ///,
-PARA{}, "The first entry is an ideal, the integral closure of the original ideal, the second one a monomial subalgebra. Each variable in the example appears in a generator of the ideal. Therefore an auxiliary variable ", EM "a", " is added to the ring. If there were a free variable in the ring, say ", TEX "x_8", ", then one can give this variable as a second argument to the function, which then is used as auxiliary variable.",
+PARA{}, "The first entry is an ideal, the integral closure of the original ideal, the second one a monomial subalgebra. Each variable in the example appears in a generator of the ideal. The one-argument form appends a new variable, named ", TT "a", " here. If there were a free variable in the ring, say ", TEX "x_8", ", then one can give this variable as a second argument to the function, which then is used as auxiliary variable.",
 EXAMPLE lines ///
   R=ZZ/37[x_1..x_8];
   I=ideal(x_1..x_6, x_1*x_2*x_3*x_7, x_1*x_2*x_4*x_7, x_1*x_3*x_5*x_7, x_1*x_4*x_6*x_7, x_1*x_5*x_6*x_7, x_2*x_3*x_6*x_7, x_2*x_4*x_5*x_7, x_2*x_5*x_6*x_7,x_3*x_4*x_5*x_7,x_3*x_4*x_6*x_7);
@@ -1526,7 +1532,7 @@ assert (ring createMonomialSubalgebra {x^2*y, x*z, z^3}===R)
 document {
   Key => RationalCone,
   Headline => "class of rational cones",
-PARA{}, "The method ", TO normaliz, " returns an object of type RationalCone. By default, that cone contains only the content of the output file .gen, under the key \"gen\" (i.e. the generators that have been computed) and the content of the output file .inv, which contains some additional data. Note that Normaliz writes the generators as rows, in contrast to the convention used in M2.",
+PARA{}, "A cone returned by ", TO normaliz, " holds the results of one computation. Under the default options, the key ", TT "gen", " holds one generator per row and ", TT "inv", " holds the numerical invariants. An empty generator matrix retains its column dimension. A mode that writes no generator file returns ", TT "null", " unless ", TO allComputations, " is enabled.",
 EXAMPLE lines ///
 setNmzOption("allf",true);
 eq=matrix {{1, 1, 1, -1, -1, -1,  0,  0,  0}, {1, 1, 1,  0,  0,  0, -1, -1, -1}, {0, 1, 1, -1,  0,  0, -1,  0,  0}, {1, 0, 1,  0, -1,  0,  0, -1,  0}, {1, 1, 0,  0,  0, -1,  0,  0, -1}, {0, 1, 1,  0, -1,  0,  0,  0, -1}, {1, 1, 0,  0, -1,  0, -1,  0,  0}};
@@ -1541,7 +1547,7 @@ arc#"gen"
 arc#"ext"
 ///,
 PARA{}, "See ", TO "output files written by Normaliz", " for an explanation of the different output files.",
-SeeAlso => {allComputations, readNmzData, "Keeping results of the computation by Normaliz","output files written by Normaliz"},
+SeeAlso => {normaliz, setNmzOption, allComputations, readNmzData, "Keeping results of the computation by Normaliz","output files written by Normaliz"},
 }
 
 document {
@@ -1573,12 +1579,12 @@ setNmzOption("allf",true);
 R=ZZ/37[x,y,z];
 ehrhartRing {x^0,x^2,y^3,z^5};
 ///,
-PARA{}, "Now all the files created by ", TT "Normaliz", " are saved as ", TT "polytope.suffix", ". During computation the package reserves a scratch directory with suffix ", TT ".nmz-tmp", " beside the project. Reusing the name replaces the previous project's Normaliz files after a successful computation. The generators of the integral closure are in the file with suffix ", TT "gen", ", when the computation mode produces a Hilbert basis. The support hyperplanes, the defining equations and congruences are printed into the file with suffix ", TT "cst", ". For more suffixes see ", TO "output files written by Normaliz", ".  Use ", TO readNmzData , " to read the files into Macaulay 2 provided they have been written, except for the suffix ", TT "cst", " you should use ", TO readMultipleNmzData," as there are several matrices in this file. Which files are written depends on the input data and on the \"computation mode\" which is determined by the options set, here the option ", TT "allf", " means that all possible data is written. For more options see ", TO setNmzOption, ".",
+PARA{}, "Now all the files created by ", TT "Normaliz", " are saved as ", TT "polytope.suffix", ". During computation the package reserves a scratch directory with suffix ", TT ".nmz-tmp", " beside the project. When the computation and parsing succeed, the package replaces the previous project's recognized Normaliz files. If the computation or parsing fails, the previous results remain available. The generators of the integral closure are in the file with suffix ", TT "gen", ", when the computation mode produces a Hilbert basis. The support hyperplanes, the defining equations and congruences are printed into the file with suffix ", TT "cst", ". For more suffixes see ", TO "output files written by Normaliz", ".  Use ", TO readNmzData , " to read the files into Macaulay 2 provided they have been written, except for the suffix ", TT "cst", " you should use ", TO readMultipleNmzData," as there are several matrices in this file. Which files are written depends on the input data and on the \"computation mode\" which is determined by the options set, here the option ", TT "allf", " means that all possible data is written. For more options see ", TO setNmzOption, ".",
 EXAMPLE lines ///
 extremeRays=readNmzData "ext"
 constraints=readMultipleNmzData "cst"
 ///,
-PARA{},"The filename is kept during the Macaulay 2 process until another filename is specified.",
+PARA{},"The selected filename also applies to subsequent calls. Assigning the empty string switches new computations back to temporary files.",
 EXAMPLE lines ///
 nmzFilename="square";
 nmzFilename=""; -- deletes the filename
@@ -1589,7 +1595,7 @@ nmzFilename="polytope";
 rmNmzFiles();
 nmzFilename
 ///,
-PARA{},"If you want to change the directory where the files are saved (default is the current directory) you have two possibilities. If you want work in the same directory most of the time, you can define this in a file \"start.m2\" in the current directory and add a line in \"init.m2\" such that it is read when starting Macaulay 2. If you want to switch between directories more frequently, you can specify the directory in the global variable ", TO "nmzDataPath", ".",
+PARA{}, "Use ", TO "nmzDataPath", " to select the directory for a relative project name.",
 }
 
 document {
@@ -1601,18 +1607,23 @@ nmzVersion
 nmzVersion = "normaliz";
 (normaliz(matrix {{2}}, "normalization"))#"gen"
 ///,
+     SeeAlso => {normaliz},
 }
 document  {
    Key => "nmzDataPath",
-   Headline => "global variable, the path where Normaliz stores its files",
-PARA{}, "This global variable stores the file path where ", TT "Normaliz", " stores the files written. By default it is the empty string which means that the files are stored in the current directory. If no filename is specified, this variable is not used. There is no check whether the assigned directory exists. If it does not exist, ", TT  "Normaliz"," will issue an error message. Use e.g. ", TO makeDirectory," to create an directory within Macaulay 2.",
- EXAMPLE lines ///
- nmzDataPath
- nmzDataPath="d:/Normaliz2.5Windows/example";
- nmzDataPath
-///,
-Caveat=>"Note that the path should not contain $ since Macaulay 2 seems to have problems with such paths.",
-SeeAlso=>"Keeping results of the computation by Normaliz"
+   Headline => "directory for retained Normaliz projects",
+   PARA{}, "Set this variable to an existing directory for a relative ", TO "nmzFilename", ". The directory may have a trailing slash. An empty directory name selects the current directory. An absolute project name selects its own directory. Spaces and dollar signs are valid in either name.",
+   EXAMPLE lines ///
+       dir = makeDirectory temporaryFileName();
+       nmzDataPath = dir;
+       nmzFilename = "sample $cone";
+       C = normaliz(matrix {{2}}, "normalization");
+       readNmzData "gen" == C#"gen"
+       rmNmzFiles();
+       nmzDataPath = "";
+       removeDirectory dir;
+   ///,
+   SeeAlso => {normaliz, readNmzData, rmNmzFiles, "Keeping results of the computation by Normaliz"}
 }
 
 document  {
@@ -1628,27 +1639,28 @@ extremalRays=readNmzData "ext"
 rmNmzFiles();
 nmzFilename
 ///,
-SeeAlso =>"Keeping results of the computation by Normaliz"
+SeeAlso => {intclToricRing, readNmzData, rmNmzFiles, setNmzOption, "Keeping results of the computation by Normaliz"}
 }
 
 document {
   Key => "nmzNumberThreads",
   Headline => "global variable holding the number of threads",
 PARA{},"This global variable holds a positive integer limiting the number of threads that ", TT "Normaliz"," can access on your
-system. If you want to run ", TT "Normaliz", " in a strictly serial mode, choose nmzNumberThreads=1. The content of this global variable is ignored unless the option \"threads\" is enabled.",
+system. If you want to run ", TT "Normaliz", " in a strictly serial mode, choose nmzNumberThreads=1. With the option \"threads\" enabled, each call reads the current value. The default limit is one thread when enabled.",
 EXAMPLE lines ///
 nmzNumberThreads=2;
 showNmzOptions()
 setNmzOption("threads",true);
 showNmzOptions()
 ///,
+     SeeAlso => {setNmzOption, showNmzOptions},
 }
 
 document {
      Key => rmNmzFiles,
      Headline => "removes the files created by Normaliz",
      Usage => "rmNmzFiles()",
-     PARA{},"This function removes the files created for and by ", TT "Normaliz", ", using the last filename created. These files are removed automatically unless a (non-empty) filename has been specified in the global variable ", TO "nmzFilename",". In this case the filename is reset to the empty string.",
+     PARA{},"This function removes the recognized Normaliz files for the project selected by ", TO "nmzFilename", " and resets that variable to the empty string. If it is already empty, cleanup uses the last project path. Other files with the same basename are preserved.",
      EXAMPLE lines ///
           nmzFilename="VeryInteresting";
           R=ZZ/37[x,y,z];
@@ -1666,7 +1678,8 @@ document {
           assert( nmzFilename=="");
       assert ( fileExists("VeryInteresting.gen")==false)
      ///,
-     }
+     SeeAlso => {normalToricRing, "nmzFilename", "Keeping results of the computation by Normaliz"},
+}
 
 document {
      Key => {writeNmzData, },
@@ -1681,7 +1694,8 @@ document {
          "normal_toric_ideal:  generators of a lattice ideal",
          "grading:  a grading which gives positive degree to all generators"
      },
-     "For a more detailed list see the Normaliz documentation.",
+     "When all constraints are zero-row equations or congruences, their column counts must specify the same number of unknowns. The writer includes a trivial congruence modulo one to convey that dimension to the executable.",
+     SeeAlso => {normaliz, "output files written by Normaliz"},
 }
 
 document {
@@ -1703,7 +1717,7 @@ document {
           get ("example.in")
           rmNmzFiles();
           ///,
-     SeeAlso => readNmzData,
+     SeeAlso => {readNmzData, rmNmzFiles},
      TEST ///
       nmzFilename="example";
           sgr=matrix({{1,2,3},{4,5,6},{7,8,10}})
@@ -1723,11 +1737,12 @@ PARA{},"This function writes an input file for ", TT "Normaliz", " containing se
           nmzFilename="example"; -- to keep the files
           hy=(matrix {{1, -1, 0},{1, 1, -2}},"inequalities")
           eq=(matrix {{1, 2, 3},{2, 2, 3}},"equations")
-          cg=(matrix {{9, 8, 7},{7, 6, 5}},"congruences")
+          cg=(matrix {{9, 8, 7, 2},{7, 6, 5, 3}},"congruences")
           writeNmzData {hy, eq, cg};
           get ("example.in")
           rmNmzFiles();
           ///,
+     SeeAlso => {rmNmzFiles},
 }
 
 
@@ -1741,7 +1756,7 @@ document {
      Outputs => {
                  Matrix => " the content of the file"
      },
-     PARA{},"Reads an output file of ", TT "Normaliz", " containing an integer matrix and returns it as a ", TO "Matrix", ", whose rows contains the data computed (in contrast to the convention used in M2). To read the ", TT ".inv", " file, use ", TO getNumInvs, ". The filename is created from the current filename specified by the user and the suffix given to the function. The possible suffixes depend on the input and the computation mode. The computation mode is controlled via the options, see ", TO setNmzOption, ". For the possible output files see ", TO "output files written by Normaliz", ". For more details we refer to the documentation of ", TT "Normaliz", " available as pdf file at ", HREF "http://www.math.uos.de/normaliz/", ".",
+     PARA{},"The result is an integer matrix with one computed vector per row. A zero-row matrix retains its declared number of columns. The suffix ", TT "sup", " selects the support hyperplanes in the first block of the constraint file. To read the ", TT ".inv", " file, use ", TO getNumInvs, ". The filename is created from the current filename specified by the user and the suffix given to the function. The possible suffixes depend on the input and the computation mode. The computation mode is controlled via the options, see ", TO setNmzOption, ". For the possible output files see ", TO "output files written by Normaliz", ". For more details we refer to the documentation of ", TT "Normaliz", " available as pdf file at ", HREF "http://www.math.uos.de/normaliz/", ".",
      EXAMPLE lines ///
          nmzFilename="example" -- to keep the files
          setNmzOption("allf",true); -- to write all files
@@ -1750,7 +1765,7 @@ document {
          readNmzData "typ"
          rmNmzFiles();
           ///,
-     SeeAlso => {writeNmzData, normaliz, allComputations, "Keeping results of the computation by Normaliz","output files written by Normaliz" },
+     SeeAlso => {writeNmzData, readMultipleNmzData, normaliz, setNmzOption, rmNmzFiles, allComputations, "Keeping results of the computation by Normaliz","output files written by Normaliz" },
      TEST ///
           nmzFilename="example";
           sgr=matrix({{1,1,1,-1,-1,-1,0,0,0},
@@ -1788,6 +1803,7 @@ document {
          readMultipleNmzData "cst"
          rmNmzFiles();
 ///,
+     SeeAlso => {normaliz, readNmzData, rmNmzFiles},
 }
 
 document {
@@ -1821,7 +1837,7 @@ arc#"gen"
 arc#"ext"
 arc#"inv"
 ///,
-SeeAlso => {RationalCone, readNmzData,"Keeping results of the computation by Normaliz", "output files written by Normaliz"},
+SeeAlso => {RationalCone, grading, readNmzData, setNmzOption, "Keeping results of the computation by Normaliz", "output files written by Normaliz"},
 TEST ///
           nmzFilename="example";
           mat=matrix({{1,1,1,-1,-1,-1,0,0,0},
@@ -1850,7 +1866,7 @@ document {
                 Matrix => {TT "mat", " the input matrix for ", TT "Normaliz"},
                 String =>{TT "nmzType", " the type"}},
      Outputs => {RationalCone => "the generators and invariants computed for the specified input types, when available"},
-     PARA{}, "This function applies ", TT "Normaliz", " to the parameter ", TT "mat", " in the type set by ", TT "nmzType", ". The function returns an object of type ", TO RationalCone, " defined by the file with suffix ", TT "gen", " , if computed, and possibly some additional information. The type determines how the rows of the matrix are interpreted, see also ", TO (normaliz,List)," and ", TO writeNmzData, ".",
+     PARA{}, "This function applies ", TT "Normaliz", " to the parameter ", TT "mat", " in the type set by ", TT "nmzType", ". The type determines how the rows of the matrix are interpreted, see also ", TO (normaliz,List)," and ", TO writeNmzData, ".",
  PARA{}, "With the default options, the result is a ", TO RationalCone, " with the generator matrix under ", TT "gen", " and numerical invariants under ", TT "inv", ". A computed empty basis has zero rows. If the selected computation writes no generator file, the default return value is ", TT "null", ".",
 EXAMPLE lines ///
 setNmzOption("allf",true);
@@ -1865,7 +1881,7 @@ arc#"gen"
 arc#"ext"
 arc#"inv"
 ///,
-SeeAlso => {RationalCone, readNmzData,"Keeping results of the computation by Normaliz", "output files written by Normaliz"},
+SeeAlso => {RationalCone, grading, readNmzData, setNmzOption, "Keeping results of the computation by Normaliz", "output files written by Normaliz"},
 TEST ///
           nmzFilename="example";
           mat=matrix({{1,1,1,-1,-1,-1,0,0,0},
@@ -1900,8 +1916,7 @@ document{
                 List => "pairs consisting of an input matrix and its type string"},
      Outputs => {RationalCone => "the generators and invariants computed for the specified input types, when available"},
 
-     PARA{}, "This function applies ", TT "Normaliz", " to all ", TT "mat", " each in the type set by the second parameter ", TT "nmzType", ". The function returns an object of type ", TO RationalCone, " defined by the file with suffix ", TT "gen", " , if computed, and possibly some additional information.",
-"It is possible to give several matrices of the same type. All matrices of one type are then appended to one matrix by ", TT "Normaliz",".",
+     PARA{}, "Each pair specifies a matrix and its input type. The program combines matrices of the same type by stacking their rows. See ", TO normaliz, " for the meaning of each type and of the generator rows it produces.",
  PARA{}, "With the default options, the result is a ", TO RationalCone, " with the generator matrix under ", TT "gen", " and numerical invariants under ", TT "inv", ". A computed empty basis has zero rows. If the selected computation writes no generator file, the default return value is ", TT "null", ".",
 EXAMPLE lines ///
 hy=matrix {{-1,0,-1,0,3,0,0,0,0},{-1,0,1,0,1,0,0,0,0},{1,0,1,0,-1,0,0,0,0},{1,0,-1,0,1,0,0,0,0}};
@@ -1918,14 +1933,17 @@ arc#"gen"
 arc#"ext"
 arc#"inv"
 ///,
-SeeAlso => {RationalCone, readNmzData,"Keeping results of the computation by Normaliz", "output files written by Normaliz"},
+SeeAlso => {RationalCone, grading, readNmzData, setNmzOption, "Keeping results of the computation by Normaliz", "output files written by Normaliz"},
 }
 
 
 
 document {
-     Key => allComputations,
-PARA{}, "By default ", TO normaliz, " returns the generators and numerical invariants, or ", TT "null", " if the computation produces no generator file. With this option enabled it returns a ", TO RationalCone, " containing the available results even in support-only mode. Methods that construct rings or ideals need generators and return ", TT "null", " when the selected mode produces none. Otherwise the returned subalgebra caches the cone under the key ", TT "cone", ".",
+     Key => {allComputations, [normaliz, allComputations], [intclToricRing, allComputations],
+         [normalToricRing, allComputations], [intclMonIdeal, allComputations], [ehrhartRing, allComputations],
+         [torusInvariants, allComputations], [finiteDiagInvariants, allComputations], [diagInvariants, allComputations],
+         [intersectionValRings, allComputations], [intersectionValRingIdeals, allComputations]},
+PARA{}, "By default ", TO normaliz, " returns the generators and numerical invariants, or ", TT "null", " if the computation produces no generator file. With this option enabled it returns a ", TO RationalCone, " containing the available results even in support-only mode. Methods that construct rings or ideals return ", TT "null", " when the generator file is absent. A file with zero generator rows gives a computed empty basis. The returned subalgebra caches the cone under the key ", TT "cone", " with either setting of this option.",
 PARA{}, "The matrix keys are ", TT "gen, egn, esp, tri, typ, ht1, ext, tgn, lat, mod, msp, ogn", ". Each contains the first matrix in the corresponding file, when present. In particular, ", TT "lat", " gives a lattice basis and ", TT "msp", " gives a basis of the maximal subspace. The first three constraint blocks in ", TT ".cst", " supply the keys ", TT "sup, equ, cgr", ". Numerical invariants from ", TT ".inv", " appear under ", TT "inv", ".",
 PARA{}, "The computation mode and ", TO setNmzOption, " determine which files Normaliz writes. Set ", TO "nmzFilename", " to keep the report and other output files for separate inspection.",
 EXAMPLE lines ///
@@ -1937,8 +1955,10 @@ EXAMPLE lines ///
 }
 
 document {
-     Key => {grading},
-PARA{}, "The default empty list leaves the grading to ", EM "Normaliz", ". A supplied list of integers gives the coefficients of the degree as a linear form. For a positive grading its value must be positive on each nonzero monoid generator. The grading determines such invariants as the Hilbert series and multiplicity and preserves the Hilbert basis.",
+     Key => {grading, [normaliz, grading], [intclToricRing, grading], [normalToricRing, grading],
+         [intclMonIdeal, grading], [torusInvariants, grading], [finiteDiagInvariants, grading],
+         [diagInvariants, grading], [intersectionValRings, grading], [intersectionValRingIdeals, grading]},
+PARA{}, "The default empty list leaves the grading to ", EM "Normaliz", ". A supplied list of integers gives the coefficients of the degree as a linear form. Individual weights may be zero or negative. For a Hilbert series the degree must be positive on every nonzero generator of the graded monoid. The grading determines such invariants as the Hilbert series and multiplicity and preserves the Hilbert basis.",
 UL{
     {"For ", TO intclToricRing, ", ", TO normalToricRing, " on monomials, ",
      TO torusInvariants, ", ", TO finiteDiagInvariants, ", ", TO diagInvariants, ", and ",
@@ -1963,7 +1983,7 @@ EXAMPLE lines ///
           T.cache#"cone"#"inv"#"hilbert series num"
           T.cache#"cone"#"inv"#"hilbert series denom"
      ///,
-SeeAlso => {allComputations},
+SeeAlso => {intclToricRing, allComputations},
 }
 
 document {
@@ -2004,7 +2024,8 @@ TEST ///
           assert ( n#"hilbert basis elements"==19 and n#"number extreme rays"==4 and n#"rank"==4 and n#"number support hyperplanes"==4 and n#"graded"==true and n#"degree 1 elements"==18 and n#"grading"==(0,0,0,1) and n#"multiplicity"===30 )
     rmNmzFiles();
      ///,
-     }
+     SeeAlso => {intclMonIdeal, setNmzOption, rmNmzFiles},
+}
 
 document {
      Key => {setNmzOption,(setNmzOption,String,Boolean)},
@@ -2141,6 +2162,7 @@ document {
           S=createMonomialSubalgebra {x^3, x^2*y, y^3, x*y^2};
           normalToricRing S
      ///,
+     SeeAlso => {createMonomialSubalgebra},
 }
 
 document {
@@ -2156,6 +2178,7 @@ document {
           T=normalToricRing(allComputations=> true, S)
           T.cache#"cone"
      ///,
+     SeeAlso => {createMonomialSubalgebra},
 }
 
 document {
@@ -2168,6 +2191,7 @@ document {
      PARA{}, "The ideal I is generated by binomials of type ", TEX "X^a-X^b", " (multiindex notation) in the surrounding polynomial ring ", TEX "K[X]=K[X_1,...,X_n]",".  The binomials represent a congruence on the monoid ", TEX "\\NN^n"," with residue monoid M. Let N be the image of M in gp(M)/torsion. Then N is universal in the sense that every homomorphism from M to an affine monoid factors through N.  If I is a prime ideal, then ", TEX "K[N] \\cong K[X]/I",". In general, ", TEX "K[N]\\cong K[X]/P"," where P is the unique minimal prime ideal of I generated by binomials of type ", TEX "X^a-X^b",".",
      PARA{}, "The function computes the normalization of K[N] and returns it as a monomial subalgebra in a newly created polynomial ring of the same Krull dimension, whose variables are ", TEX "t_1,\\ldots,t_{n-r}",", where r is the rank of the matrix with rows a-b. (In general there is no canonical choice for such an embedding.) ",
      PARA{}, "The cone of ", TEX "N", " must be pointed. If it contains a line, the normalization has nonconstant monomial units and the function raises an error. For example, the relation ", TEX "xy-1", " makes the classes of ", TEX "x", " and ", TEX "y", " inverse units.",
+     PARA{}, "Zero generators impose no relations. In particular, a zero ideal gives a polynomial algebra on as many variables as the input ring. A rank-zero quotient gives the coefficient algebra with an empty list of monomial generators.",
      EXAMPLE lines ///
           R=ZZ/37[x,y,z,w];
           I=ideal(x*z-y^2, x*w-y*z);
@@ -2267,6 +2291,7 @@ document {
           S=createMonomialSubalgebra {x^3, x^2*y, y^3, x*y^2};
           intclToricRing S
      ///,
+     SeeAlso => {createMonomialSubalgebra},
 }
 
 document {
@@ -2284,6 +2309,7 @@ document {
           T=intclToricRing(allComputations=>true,S)
           T.cache#"cone"
      ///,
+     SeeAlso => {createMonomialSubalgebra},
 }
 
 document {
@@ -2301,7 +2327,7 @@ document {
        MonomialSubalgebra => "generated by the lattice points of the polytope",
        MonomialSubalgebra => "the Ehrhart ring of the polytope"},
      PARA{},"The exponent vectors of the given monomials are considered as vertices of a lattice polytope P.
-     The Ehrhart ring of a (lattice) polytope P is the monoid algebra defined by the monoid of lattice points in the cone over the polytope P; see Bruns and Gubeladze, Polytopes, Rings, and K-theory, Springer 2009, pp. 228, 229. The function returns two monomial subalgebras, the first has as generators the monomials representing the lattice points of the polytope, the second is the Ehrhart ring. Since these are defined in a polynomial ring with an additional variable, the function creates a new polynomial ring with an additional variable.",
+     The Ehrhart ring of a (lattice) polytope P is the monoid algebra defined by the monoid of lattice points in the cone over the polytope P; see Bruns and Gubeladze, Polytopes, Rings, and K-theory, Springer 2009, pp. 228, 229. The function returns two monomial subalgebras, the first has as generators the monomials representing the lattice points of the polytope, the second is the Ehrhart ring. Both subalgebras lie in a new ambient polynomial ring. The last variable is the homogenizing variable. Its name is the first available letter among a through z, then A through Z, using the variable names in the input ring.",
      EXAMPLE lines ///
           R=ZZ/37[x,y];
           L={x^3, x^2*y, y^3, x*y^2};
@@ -2375,7 +2401,7 @@ document {
        MonomialSubalgebra => "generated by the lattice points of the polytope",
        MonomialSubalgebra => "the Ehrhart ring of the polytope"},
     PARA{}, "The exponent vectors of the given monomials are considered as vertices of a lattice polytope P.
-     The Ehrhart ring of a (lattice) polytope P is the monoid algebra defined by the monoid of lattice points in the cone over the polytope P; see Bruns and Gubeladze, Polytopes, Rings, and K-theory, Springer 2009, pp. 228, 229. The function returns two monomial subalgebras, the first has as generators the monomials representing the lattice points of the polytope, the second is the Ehrhart ring. Since these are defined in a polynomial ring with an additional variable, the function creates a new polynomial ring with an additional variable. If the option ", TO allComputations, " is set to true, the available outputs listed on the option page are stored in a ", TO RationalCone, " in the CacheTable of the monomial subalgebras returned (it is the same cone for both subalgebras).",
+     The Ehrhart ring of a (lattice) polytope P is the monoid algebra defined by the monoid of lattice points in the cone over the polytope P; see Bruns and Gubeladze, Polytopes, Rings, and K-theory, Springer 2009, pp. 228, 229. The function returns two monomial subalgebras, the first has as generators the monomials representing the lattice points of the polytope, the second is the Ehrhart ring. Both subalgebras lie in a new ambient polynomial ring. The last variable is the homogenizing variable. Its name is the first available letter among a through z, then A through Z, using the variable names in the input ring. If the option ", TO allComputations, " is set to true, the available outputs listed on the option page are stored in a ", TO RationalCone, " in the CacheTable of the monomial subalgebras returned (it is the same cone for both subalgebras).",
      EXAMPLE lines ///
           R=ZZ/37[x,y];
           L={x^3, x^2*y, y^3, x*y^2};
@@ -2395,6 +2421,7 @@ document {
        MonomialSubalgebra => "the Ehrhart ring of the polytope"},
     PARA{}, "The exponent vectors of the given monomials are considered as vertices of a lattice polytope P.
      The Ehrhart ring of a (lattice) polytope P is the monoid algebra defined by the monoid of lattice points in the cone over the polytope P; see Bruns and Gubeladze, Polytopes, Rings, and K-theory, Springer 2009, pp. 228, 229. The function returns two monomial subalgebras, the first has as generators the monomials representing the lattice points of the polytope, the second is the Ehrhart ring. If there is already a free variable in the original ring (i.e. a variable that does not appear in any of the monomials in L), give the function that variable as second input. The function then uses it instead of creating a new one. ",
+     PARA{}, "The chosen variable may occur anywhere in the input ring. The returned monomials use the original variable order. The cached cone lists the other coordinates in ring order and the homogenizing coordinate last. For the polytope consisting of the origin, the degree-one slice gives the unit of the input ring.",
     EXAMPLE  lines ///
     R=ZZ/37[x,y,t];
     L={x^3, x^2*y, y^3, x*y^2};
@@ -2414,6 +2441,7 @@ document {
        MonomialSubalgebra => "the Ehrhart ring of the polytope"},
      PARA{},"The exponent vectors of the given monomials are considered as vertices of a lattice polytope P.
      The Ehrhart ring of a (lattice) polytope P is the monoid algebra defined by the monoid of lattice points in the cone over the polytope P; see Bruns and Gubeladze, Polytopes, Rings, and K-theory, Springer 2009, pp. 228, 229. The function returns two monomial subalgebras, the first has as generators the monomials representing the lattice points of the polytope, the second is the Ehrhart ring. If there is already a free variable in the original ring (i.e. a variable that does not appear in any of the monomials in L), you can give the function that variable as second input. The function then uses it instead of creating a new one.  If the option ", TO allComputations, " is set to true, the available outputs listed on the option page are stored in a ", TO RationalCone, " in the CacheTable of the monomial subalgebras returned (it is the same cone for both subalgebras). ",
+     PARA{}, "The chosen variable may occur anywhere in the input ring. The returned monomials use the original variable order. The cached cone lists the other coordinates in ring order and the homogenizing coordinate last. For the polytope consisting of the origin, the degree-one slice gives the unit of the input ring.",
     EXAMPLE  lines ///
     R=ZZ/37[x,y,t];
     L={x^3, x^2*y, y^3, x*y^2};
@@ -2428,7 +2456,7 @@ document {
      Key => {intclMonIdeal},
      Headline => "normalization of Rees algebra",
      "Given an ideal, take the leading monomials of its nonzero supplied generators in the input ring's monomial order. Let ", TEX "J=(f_1,\\ldots,f_m)\\subset R", " be the resulting monomial ideal. The function returns its integral closure, extended to ", TEX "R[t]", ", and the integral closure of its Rees algebra ", TEX "R[Jt]=R[f_1t,\\ldots,f_mt]", " in ", TEX "R[t]", ". See Bruns and Herzog, ", EM "Cohen-Macaulay Rings", ", Cambridge University Press, 1998, p. 182.",
-     PARA{}, "The Rees algebra of the zero ideal consists of the base ring in degree zero. Over a polynomial ring with no variables, the Rees algebra of the unit ideal is ", TEX "R[t]", ". In both cases the returned subalgebra stores the computed cone in its cache.",
+     PARA{}, "The automatic form chooses the first available letter among a through z, then A through Z, using the variable names in the input ring. The Rees algebra of the zero ideal consists of the base ring in degree zero. Over a polynomial ring with no variables, the Rees algebra of the unit ideal is ", TEX "R[t]", ". In both cases the returned subalgebra stores the computed cone in its cache.",
      }
 
 document {
@@ -2574,6 +2602,7 @@ PARA{},"This method can be used with the options ", TO allComputations, " and ",
           T=matrix({{-1,-1,2,0},{1,1,-2,-1}});
           torusInvariants(T,R)
      ///,
+     PARA{}, "A zero-row matrix with one column per variable specifies a trivial action. The invariant subalgebra then contains every variable. If only constants are invariant, its generator list is empty and its ambient ring is the input ring.",
      PARA{}, "For a field with ", TEX "q", " elements, the multiplicative group is cyclic of order ", TEX "q-1", ". A monomial is invariant exactly when its weight in every row is divisible by ", TEX "q-1", ". Over an infinite field each weight must be zero.",
      EXAMPLE lines ///
           R=(ZZ/3)[x,y];
@@ -2595,7 +2624,7 @@ document {
 },
      Outputs => {
                  MonomialSubalgebra => {"the ring of invariants"}},
-     PARA{}, "This function computes the ring of invariants of a diagonalizable group ", TEX "D = T\\times G", " where T is a torus and G is a finite abelian group, both acting diagonally on the polynomial ring ", TEX "K[X_1,\\ldots,X_n]",". A factor with no rows in its action matrix acts trivially. If both matrices have no rows, the invariant ring is the ambient polynomial ring.",
+     PARA{}, "This function computes the ring of invariants of a diagonalizable group ", TEX "D = T\\times G", " where T is a torus and G is a finite abelian group, both acting diagonally on the polynomial ring ", TEX "K[X_1,\\ldots,X_n]",". Each torus row has one column per variable. Each finite-group row has one additional column for its modulus. A factor with no rows acts trivially when its matrix retains this column count. If both matrices have no rows, the invariant ring is the ambient polynomial ring.",
      PARA{}, "The torus acts through its points over the coefficient field. Over a field with ", TEX "q",
      " elements, the rows of the torus weight matrix impose congruences modulo ", TEX "q-1",
      ". Each row of the finite group matrix imposes a congruence with its specified modulus. See ", TO torusInvariants, " or ", TO finiteDiagInvariants, " for more detail. The output is the monomial subalgebra of invariants.",
@@ -2625,6 +2654,7 @@ document {
 TEX "u_{i1}a_1+...+u_{in} a_n \\equiv \\ 0 mod ord(g_i),  i=1,\\ldots,w", ".
 The input to the function is the ", TEX "w\\times (n+1)", " matrix U with rows ", TEX "u_{i1} \\ldots u_{in} ord(g_i), i=1,\\ldots,w", ".
 The output is the monomial subalgebra of invariants ", TEX "R^G=\\{f\\in R : g_i f= f ", " for all ", TEX "i=1,\\ldots,w\\}",".",
+PARA{}, "A trivial action may be specified by a matrix with zero rows and ", TEX "n+1", " columns. Its invariant ring is the entire polynomial ring.",
 PARA{},"This method can be used with the options ", TO allComputations, " and ", TO grading , ".",
 EXAMPLE lines ///
  R=QQ[x,y,z,w];
@@ -2667,8 +2697,8 @@ document {
                 Ring => " the basering"
      },
      Outputs => {HashTable => "the subalgebra and the generators of the module over it"},
-     PARA{},{"A discrete monomial valuation ", TEX "v"," on ", TEX "R=K[X_1,\\ldots,X_n]"," is determined by the values ", TEX "v(X_j)"," of the indeterminates. This function takes as input the matrix ", TEX "V=(v_i(X_j))", ", whose rows correspond to the values of the indeterminates for for r valuations ", TEX "v_1, \\ldots,v_r",", with an additional column holding lower bounds ", TEX "w_1,\\ldots,w_r \\in \\ZZ",". It returns the subalgebra ", TEX "S=\\{f\\in R: v_i(f)\\geq 0, i=1,\\ldots,n\\}",", the intersection of the valuation rings of the r valuations, and a system of generators of the S-submodule ", TEX "M=\\{f\\in R: v_i(f)\\geq w_i, i=1,\\ldots,n\\}"," over R, which consists of the elements whose i-th valuation is greater or equal to the i-th bound ", TEX "w_i",". If ", TEX "w_i>=0", " for all i, then M is an ideal in S.",
-     PARA{},"This method can be used with the options ", TO allComputations, " and ", TO grading , ". The additional data can be accessed via the subalgebra in the ",TO HashTable,".",},
+     PARA{}, "Let ", TEX "v_1,\\ldots,v_r", " be the monomial valuations given by the rows, with lower bounds ", TEX "w_1,\\ldots,w_r", ". The key ", TT "subalgebra", " holds the algebra ", TEX "S", " of polynomials with nonnegative value for every valuation. The key ", TT "module generators", " holds monomials that generate over ", TEX "S", " all polynomials satisfying ", TEX "v_i(f)\\geq w_i", " for every ", TEX "i", ". When all bounds are nonnegative, this module is an ideal of ", TEX "S", ".",
+     PARA{}, "The subalgebra can be the coefficient ring, represented by an empty generator list in the given polynomial ring. The zero module has an empty list of module generators. The cone used by ", TO allComputations, " and ", TO grading, " is cached on the subalgebra.",
      EXAMPLE lines ///
            R=QQ[x,y,z,w];
            V=matrix({{0,1,2,3,4},{-1,1,2,1,3}});
