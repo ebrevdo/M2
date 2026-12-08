@@ -297,7 +297,7 @@ getNumInvs = () -> readNmzInvs checkNmzFile "getNumInvs"
 ----------------------------------------------------------------------
 
 setNmzOption = method()
-setNmzOption(String, Boolean) := (s, onoff) -> (
+setNmzOption(String, Boolean) := Boolean => (s, onoff) -> (
     i := position(toList nmzOptions, x -> x#0 === s);
     if i === null then (
 	print("setNmzOption: Invalid option ", s);
@@ -941,6 +941,28 @@ scan({A, diagInvariants(matrix {{1,1}}, matrix {{1,1,2}}, R),
 ///
 
 TEST ///
+-- The constraint reader returns inequalities, equations, and congruences in
+-- file order. The test compares the blocks with the cached cone and checks
+-- their dimensions and entries.
+-- In the plane y = 0 the cone is the first quadrant in (x,z), with x even.
+nmzFilename = temporaryFileName();
+M = matrix {{2,0,0}, {0,0,1}};
+C = normaliz(M, "normalization", allComputations => true);
+blocks = readMultipleNmzData "cst";
+labels = select(lines get(nmzFilename | ".cst"), s -> match("^[a-z]", s));
+assert(take(labels, 3) === {"inequalities", "equations", "congruences"});
+assert(take(blocks, 3) === {C#"sup", C#"equ", C#"cgr"});
+(supports, eq, cg) = toSequence take(blocks, 3);
+-- Restrict the support forms and the congruence to the plane, independently of their lifts.
+assert(numRows supports == 2 and numColumns supports == 3);
+assert(set entries supports_{0,2} === set {{1,0}, {0,1}});
+assert(eq == matrix {{0,1,0}} or eq == matrix {{0,-1,0}});
+assert(numRows cg == 1 and numColumns cg == 4 and cg_(0,3) == 2);
+assert(odd cg_(0,0) and even cg_(0,2));
+rmNmzFiles();
+///
+
+TEST ///
 -- Valuation-ideal intersections retain the coefficient algebra when the
 -- degree-zero slice is empty. For v(x) = -1, the bound -2 admits 1, x, and
 -- x^2. The bound 1 admits no monomials.
@@ -972,11 +994,15 @@ fileMode(0o755, exe);
 script = "check-normaliz-options.m2";
 script << "needsPackage(\"Normaliz\", FileName => " << format Normaliz#"source file" << ");\n" <<
     "programPaths#\"normbig\" = " << format dir << ";\nnmzVersion = \"normbig\";\n" <<
-    "nmzNumberThreads = 1;\nsetNmzOption(\"threads\", true);\n" <<
+    "assert(setNmzOption(\"height1\", true));\nassert(not setNmzOption(\"unknown\", true));\n" <<
+    "showNmzOptions();\nassert(setNmzOption(\"height1\", false));\n" <<
+    "nmzNumberThreads = 1;\nassert(setNmzOption(\"threads\", true));\nshowNmzOptions();\n" <<
     "nmzNumberThreads = 2;\nshowNmzOptions();\nsetNmzOption(\"errorcheck\", true);\n" <<
-    "assert((normaliz(matrix {{1}}, \"normalization\"))#\"gen\" == matrix {{1}});\n" << close;
+    "assert((normaliz(matrix {{1}}, \"normalization\"))#\"gen\" == matrix {{1}});\n" <<
+    "assert(setNmzOption(\"errorcheck\", false));\nassert(setNmzOption(\"threads\", false));\nshowNmzOptions();\n" << close;
 child = runProgram(findProgram("M2-binary", "M2-binary --version"), "--script " | script);
-assert(match("-x=2", child#"output"));
+assert(select(lines child#"output", line -> match("^-f", line)) ===
+    {"-f -1", "-f -x=1", "-f -x=2", "-f"});
 assert(member("thread limit -x=2", lines child#"error"));
 assert(member("fixture warning: -e is ignored", lines child#"error"));
 removeFile script;
@@ -1988,6 +2014,7 @@ document {
                String => "name of the option",
                Boolean => "true switches the option on, false off"
           },
+     Outputs => {Boolean => "true when the option name is recognized and its setting is applied, or false for an unknown name"},
      PARA{}, "The ", TT "Normaliz"," options are accessible via the following names: ", BR{},BR{},
      "Computation mode:",
      UL{
@@ -1998,7 +2025,7 @@ document {
        {TT "-n",  ":   normal, computes the support hyperplanes, the triangulation, the multiplicity and the Hilbert basis."},
        {TT "-N",  ":   normal_l, computes the support hyperplanes and the Hilbert basis."},
        {TT "-h",  ":   hilb, computes the support hyperplanes, the multiplicity, the Hilbert basis, the h-vector and the Hilbert polynomial."},
-       {TT "-1",  ":   heigth1, computes the Hilbert basis elements of height 1."},
+       {TT "-1",  ":   height1, computes the elements of degree one."},
        {TT "-d",  ":   dual, computes the Hilbert basis using Pottier's algorithm, cf. L. Pottier, ", EM "The Euclide algorithm in dimension n.", " Research report, ISSAC 96, ACM Press 1996."}
      },
 	 "The options with _l indicate that they are in particular useful for big examples.",
@@ -2010,12 +2037,13 @@ document {
         {TT "-B", ":   bigint, use indefinite precision arithmetic",},
         {TT "-x=<N>", ": threads, there ",TT "<N>"," stands for a positive integer limiting the number of threads that ", TT "Normaliz"," can access on your system. The default value is ", TT "<N>=",TEX"\\infty",". If you want to run ", TT "Normaliz"," in a strictly serial mode, choose ", TT "<N>=1",". If this option is enabled,",TT "<N>"," is read from ", TO "nmzNumberThreads", " at each call."}
      },
-     PARA{},"Note that it makes no sense to activate more than one of the computation mode options. The ", TT "-f", " option, which makes the ", TT ".gen, .inv, .cst", " files to be printed, is always set. The default value of all options is ", TT "false",".",
+     PARA{}, "The switches above are initially disabled. Settings persist until changed. The package always passes ", TT "-f", " to request output files for the data actually computed.",
      PARA{}, "To check which options are set use ", TO showNmzOptions,".",
      EXAMPLE lines ///
-          setNmzOption("triang",true);
+          setNmzOption("height1", true)
           showNmzOptions()
-               ///,
+          setNmzOption("height1", false)
+          ///,
      SeeAlso => showNmzOptions,
      }
 
